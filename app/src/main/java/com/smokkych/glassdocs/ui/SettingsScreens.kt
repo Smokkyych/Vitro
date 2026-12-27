@@ -11,16 +11,20 @@ import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,7 +41,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ViewQuilt
-import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Category
@@ -53,7 +56,6 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -92,7 +94,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -160,15 +167,31 @@ private enum class SettingsSection {
     APPEARANCE,
     APP_ICON,
     TYPOGRAPHY,
-    ANIMATIONS,
-    GEOMETRY,
-    PANELS,
+    INTERFACE,
     LIQUID_GLASS,
     MATERIAL_3,
     FLUENT_2,
     DOCUMENTS,
     STORAGE,
     ABOUT
+}
+
+internal fun inferActiveStylePreset(config: AppThemeConfig): AppStylePreset? = when (config.style) {
+    UiStyle.LIQUID_GLASS -> when {
+        config.amoledPureBlack -> null
+        config.glassBlurRadiusDp >= 18f || config.lensStyle == LensStyle.OUTLINE -> AppStylePreset.FROSTED_ICE
+        else -> AppStylePreset.APPLE_GLASS
+    }
+    UiStyle.MATERIAL_3_EXPRESSIVE -> {
+        if (config.themeMode == ThemeMode.LIGHT && config.accent == AccentPreset.AMBER) {
+            AppStylePreset.WARM_PAPER
+        } else {
+            AppStylePreset.PIXEL_EXPRESSIVE
+        }
+    }
+    UiStyle.FLUENT_2 -> AppStylePreset.WINDOWS_FLUENT
+    UiStyle.AMOLED_MINIMAL -> AppStylePreset.PURE_AMOLED
+    UiStyle.CLASSIC_LITE -> AppStylePreset.CLASSIC_LITE
 }
 
 private data class SettingsMenuItem(
@@ -239,21 +262,7 @@ fun SettingsTabScreen(
                 bottomExtraPadding = bottomExtraPadding,
                 onBack = { currentSection = SettingsSection.ROOT }
             )
-            SettingsSection.ANIMATIONS -> AnimationsSubmenu(
-                container = container,
-                config = config,
-                topExtraPadding = topExtraPadding,
-                bottomExtraPadding = bottomExtraPadding,
-                onBack = { currentSection = SettingsSection.ROOT }
-            )
-            SettingsSection.GEOMETRY -> GeometrySubmenu(
-                container = container,
-                config = config,
-                topExtraPadding = topExtraPadding,
-                bottomExtraPadding = bottomExtraPadding,
-                onBack = { currentSection = SettingsSection.ROOT }
-            )
-            SettingsSection.PANELS -> PanelsSubmenu(
+            SettingsSection.INTERFACE -> InterfaceAndLayoutSubmenu(
                 container = container,
                 config = config,
                 topExtraPadding = topExtraPadding,
@@ -315,75 +324,75 @@ private fun SettingsHubMenu(
     onOpenSection: (SettingsSection) -> Unit
 ) {
     val isEn = LocalIsEnglish.current
+    val haptic = LocalHapticFeedback.current
     val hasScanner by container.allFilesAccess.collectAsState()
+    val activePreset = remember(config) { inferActiveStylePreset(config) }
 
-    val customizationItems = listOf(
-        SettingsMenuItem(
-            section = SettingsSection.APPEARANCE,
-            icon = Icons.Rounded.Palette,
-            title = loc("Тема и цвета", "Theme & colors"),
-            subtitle = "${config.style.label(isEn)} • ${config.themeMode.label(isEn)}" +
-                if (config.amoledPureBlack) " • AMOLED" else ""
-        ),
-        SettingsMenuItem(
-            section = SettingsSection.APP_ICON,
-            icon = Icons.Rounded.Apps,
-            title = loc("Иконка приложения", "App icon"),
-            subtitle = activeAppIcon.title(isEn)
-        ),
-        SettingsMenuItem(
-            section = SettingsSection.TYPOGRAPHY,
-            icon = Icons.Rounded.FontDownload,
-            title = loc("Шрифт интерфейса", "Interface font"),
-            subtitle = "${config.activeAppFontLabel(isEn)} • ${(config.appFontScale * 100).toInt()}%"
-        ),
-        SettingsMenuItem(
-            section = SettingsSection.ANIMATIONS,
-            icon = Icons.Rounded.Animation,
-            title = loc("Анимации", "Animations"),
-            subtitle = "${config.navTransitionStyle.label(isEn)} • ${"%.1fx".format(config.animationSpeed)}"
-        ),
-        SettingsMenuItem(
-            section = SettingsSection.GEOMETRY,
-            icon = Icons.Rounded.RoundedCorner,
-            title = loc("Углы и плотность", "Corners & density"),
-            subtitle = "${config.cornerRadiusDp} dp • ${config.uiDensity.label(isEn)}"
-        ),
-        SettingsMenuItem(
-            section = SettingsSection.PANELS,
-            icon = Icons.AutoMirrored.Rounded.ViewQuilt,
-            title = loc("Панели и навигация", "Bars & navigation"),
-            subtitle = config.navBarPosition.label(isEn)
-        )
-    )
-
-    val engineStyleItems = listOf(
-        SettingsMenuItem(
+    val activeStyleTuningItem = when (config.style) {
+        UiStyle.LIQUID_GLASS -> SettingsMenuItem(
             section = SettingsSection.LIQUID_GLASS,
             icon = Icons.Rounded.BlurOn,
-            title = "Liquid Glass",
-            subtitle = "${loc(isEn, "Размытие", "Blur")} ${config.glassBlurRadiusDp.toInt()} dp • ${config.lensStyle.label(isEn)}"
-        ),
-        SettingsMenuItem(
+            title = loc("Настройки Liquid Glass", "Liquid Glass tuning"),
+            subtitle = "${config.lensStyle.label(isEn)} • ${config.glassBackgroundStyle.label(isEn)}"
+        )
+        UiStyle.MATERIAL_3_EXPRESSIVE -> SettingsMenuItem(
             section = SettingsSection.MATERIAL_3,
             icon = Icons.Rounded.Category,
-            title = "Material 3",
+            title = loc("Настройки Material 3", "Material 3 tuning"),
             subtitle = config.m3Shape.label(isEn)
-        ),
-        SettingsMenuItem(
+        )
+        UiStyle.FLUENT_2 -> SettingsMenuItem(
             section = SettingsSection.FLUENT_2,
             icon = Icons.Rounded.GridView,
-            title = "Fluent 2",
-            subtitle = "${config.fluentMaterial.label(isEn)} • ${config.fluentCornerDp} dp"
+            title = loc("Настройки Fluent 2", "Fluent 2 tuning"),
+            subtitle = config.fluentMaterial.label(isEn)
         )
-    )
+        UiStyle.AMOLED_MINIMAL, UiStyle.CLASSIC_LITE -> null
+    }
+
+    val customizationItems = buildList {
+        add(
+            SettingsMenuItem(
+                section = SettingsSection.APPEARANCE,
+                icon = Icons.Rounded.Palette,
+                title = loc("Тема и цвета", "Theme & colors"),
+                subtitle = "${config.style.label(isEn)} • ${config.themeMode.label(isEn)}" +
+                    if (config.amoledPureBlack) " • AMOLED" else ""
+            )
+        )
+        if (activeStyleTuningItem != null) add(activeStyleTuningItem)
+        add(
+            SettingsMenuItem(
+                section = SettingsSection.APP_ICON,
+                icon = Icons.Rounded.Apps,
+                title = loc("Иконка приложения", "App icon"),
+                subtitle = activeAppIcon.title(isEn)
+            )
+        )
+        add(
+            SettingsMenuItem(
+                section = SettingsSection.TYPOGRAPHY,
+                icon = Icons.Rounded.FontDownload,
+                title = loc("Шрифт интерфейса", "Interface font"),
+                subtitle = "${config.activeAppFontLabel(isEn)} • ${(config.appFontScale * 100).toInt()}%"
+            )
+        )
+        add(
+            SettingsMenuItem(
+                section = SettingsSection.INTERFACE,
+                icon = Icons.AutoMirrored.Rounded.ViewQuilt,
+                title = loc("Интерфейс и жесты", "Interface & layout"),
+                subtitle = "${config.navBarPosition.label(isEn)} • ${config.uiDensity.label(isEn)}"
+            )
+        )
+    }
 
     val appItems = listOf(
         SettingsMenuItem(
             section = SettingsSection.DOCUMENTS,
             icon = Icons.Rounded.Description,
             title = loc("Чтение", "Reading"),
-            subtitle = "${config.activeDocFontLabel(isEn)} • ${config.defaultDocFontSizeSp} sp • ${config.pageMode.label(isEn)}"
+            subtitle = "${config.pageMode.label(isEn)} • ${config.activeDocFontLabel(isEn)}"
         ),
         SettingsMenuItem(
             section = SettingsSection.STORAGE,
@@ -412,13 +421,55 @@ private fun SettingsHubMenu(
         ),
         verticalArrangement = Arrangement.spacedBy(config.uiDensity.listSpacingDp.dp)
     ) {
-        item {
+        item(key = "settings_header") {
             ScreenTitleHeader(
                 title = loc("Настройки", "Settings")
             )
         }
 
-        item {
+        // Quick 1-tap visual style preset carousel right at the top of Settings
+        item(key = "settings_presets") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionCaption(loc("Быстрый стиль", "Quick style"))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AppStylePreset.entries.forEach { preset ->
+                        PresetCard(
+                            preset = preset,
+                            selected = activePreset == preset,
+                            onClick = {
+                                if (config.lensHaptics) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                container.themeRepository.applyPreset(preset)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "settings_appearance") {
+            SectionCaption(loc("Оформление", "Appearance"))
+            Spacer(Modifier.height(6.dp))
+            AdaptiveGroupedList(items = customizationItems) { item, _ ->
+                SettingsRowItem(item = item, onClick = { onOpenSection(item.section) })
+            }
+        }
+
+        item(key = "settings_app") {
+            SectionCaption(loc("Приложение", "App"))
+            Spacer(Modifier.height(6.dp))
+            AdaptiveGroupedList(items = appItems) { item, _ ->
+                SettingsRowItem(item = item, onClick = { onOpenSection(item.section) })
+            }
+        }
+
+        item(key = "settings_language") {
             AdaptiveSectionCard(title = loc("Язык", "Language")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppLanguage.entries.forEach { lang ->
@@ -430,30 +481,6 @@ private fun SettingsHubMenu(
                         )
                     }
                 }
-            }
-        }
-
-        item {
-            SectionCaption(loc("Оформление", "Appearance"))
-            Spacer(Modifier.height(6.dp))
-            AdaptiveGroupedList(items = customizationItems) { item, _ ->
-                SettingsRowItem(item = item, onClick = { onOpenSection(item.section) })
-            }
-        }
-
-        item {
-            SectionCaption(loc("Стили", "Styles"))
-            Spacer(Modifier.height(6.dp))
-            AdaptiveGroupedList(items = engineStyleItems) { item, _ ->
-                SettingsRowItem(item = item, onClick = { onOpenSection(item.section) })
-            }
-        }
-
-        item {
-            SectionCaption(loc("Приложение", "App"))
-            Spacer(Modifier.height(6.dp))
-            AdaptiveGroupedList(items = appItems) { item, _ ->
-                SettingsRowItem(item = item, onClick = { onOpenSection(item.section) })
             }
         }
     }
@@ -592,6 +619,8 @@ private fun AppearanceSubmenu(
         item { SubmenuTopBar(title = loc("Тема и цвета", "Theme & colors"), onBack = onBack) }
 
         item {
+            val activePreset = remember(config) { inferActiveStylePreset(config) }
+            val haptic = LocalHapticFeedback.current
             AdaptiveSectionCard(title = loc("Пресеты", "Presets")) {
                 Row(
                     modifier = Modifier
@@ -602,7 +631,13 @@ private fun AppearanceSubmenu(
                     AppStylePreset.entries.forEach { preset ->
                         PresetCard(
                             preset = preset,
-                            onClick = { container.themeRepository.applyPreset(preset) }
+                            selected = activePreset == preset,
+                            onClick = {
+                                if (config.lensHaptics) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                container.themeRepository.applyPreset(preset)
+                            }
                         )
                     }
                 }
@@ -1121,8 +1156,16 @@ private fun TypographySubmenu(
     }
 }
 
+private enum class InterfaceLayoutTab(val labelRu: String, val labelEn: String) {
+    PANELS("Панели", "Bars"),
+    SHAPE("Форма", "Shape"),
+    MOTION("Анимации", "Motion");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
+}
+
 @Composable
-private fun AnimationsSubmenu(
+private fun InterfaceAndLayoutSubmenu(
     container: AppContainer,
     config: AppThemeConfig,
     topExtraPadding: Dp,
@@ -1130,437 +1173,417 @@ private fun AnimationsSubmenu(
     onBack: () -> Unit
 ) {
     val isEn = LocalIsEnglish.current
+    var activeTab by rememberSaveable { mutableStateOf(InterfaceLayoutTab.PANELS) }
     var demoStep by remember { mutableIntStateOf(0) }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp + topExtraPadding, bottom = bottomExtraPadding),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 10.dp + topExtraPadding,
+            bottom = bottomExtraPadding
+        ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
+        item(key = "iface_topbar") {
             SubmenuTopBar(
-                title = loc("Анимации", "Animations"),
+                title = loc("Интерфейс и жесты", "Interface & layout"),
                 onBack = onBack,
                 trailingAction = {
-                    IconButton(onClick = { container.themeRepository.resetTypographyAndMotion() }) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = loc("Сбросить", "Reset"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(
+                        onClick = {
+                            if (activeTab == InterfaceLayoutTab.MOTION) {
+                                container.themeRepository.resetTypographyAndMotion()
+                            } else {
+                                container.themeRepository.resetGeometryAndPanels()
+                            }
+                        }
+                    ) {
+                        Icon(
+                            Icons.Rounded.RestartAlt,
+                            contentDescription = loc("Сбросить", "Reset"),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             )
         }
 
-        // Interactive transition preview card
-        item {
-            AdaptiveSectionCard(title = loc("Предпросмотр", "Preview")) {
-                AnimatedContent(
-                    targetState = demoStep,
-                    transitionSpec = { buildNavTransition(config, forward = true) },
-                    label = "animPreview"
-                ) { step ->
-                    val labels = if (isEn) {
-                        listOf("Files", "Favorites", "Settings")
-                    } else {
-                        listOf("Файлы", "Избранное", "Настройки")
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(adaptiveChipCornerDp(config)))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable { demoStep = (demoStep + 1) % labels.size }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = labels[step],
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = loc("Тест →", "Tap →"),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+        item(key = "iface_tabs") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                InterfaceLayoutTab.entries.forEach { tab ->
+                    SelectableChip(
+                        label = tab.label(isEn),
+                        selected = activeTab == tab,
+                        modifier = Modifier.weight(1f),
+                        onClick = { activeTab = tab }
+                    )
                 }
             }
         }
 
-        item {
-            AdaptiveSectionCard(title = loc("Переходы", "Transitions")) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NavTransitionStyle.entries.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            pair.forEach { st ->
+        when (activeTab) {
+            InterfaceLayoutTab.PANELS -> {
+                item(key = "iface_nav_bar") {
+                    AdaptiveSectionCard(title = loc("Панель навигации", "Navigation bar")) {
+                        Text(
+                            text = loc("Расположение", "Position"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NavBarPosition.entries.forEach { pos ->
                                 SelectableChip(
-                                    label = st.label(isEn),
-                                    selected = config.navTransitionStyle == st,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        container.themeRepository.update { it.copy(navTransitionStyle = st) }
-                                        demoStep = (demoStep + 1) % 3
-                                    }
+                                    label = pos.label(isEn),
+                                    selected = config.navBarPosition == pos,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { container.themeRepository.update { it.copy(navBarPosition = pos) } }
                                 )
+                            }
+                        }
+
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = loc("Подписи вкладок", "Tab labels"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NavLabelMode.entries.forEach { lm ->
+                                SelectableChip(
+                                    label = lm.label(isEn),
+                                    selected = config.navLabelMode == lm,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { container.themeRepository.update { it.copy(navLabelMode = lm) } }
+                                )
+                            }
+                        }
+
+                        LabeledSliderRow(
+                            label = loc("Высота панели", "Bar height"),
+                            valueText = "${config.navBarHeightDp} dp",
+                            value = config.navBarHeightDp.toFloat(),
+                            range = 52f..74f,
+                            onValueChange = { v -> container.themeRepository.update { it.copy(navBarHeightDp = v.toInt()) } }
+                        )
+                    }
+                }
+
+                item(key = "iface_fab") {
+                    AdaptiveSectionCard(title = loc("Кнопка добавления", "Add button")) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FabPosition.entries.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    pair.forEach { fp ->
+                                        SelectableChip(
+                                            label = fp.label(isEn),
+                                            selected = config.fabPosition == fp,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { container.themeRepository.update { it.copy(fabPosition = fp) } }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-        }
 
-        item {
-            AdaptiveSectionCard(title = loc("Скорость и отклик", "Speed & feedback")) {
-                LabeledSliderRow(
-                    label = loc("Скорость", "Speed"),
-                    valueText = "%.2fx".format(config.animationSpeed),
-                    value = config.animationSpeed,
-                    range = 0.5f..2.0f,
-                    onValueChange = { v -> container.themeRepository.update { it.copy(animationSpeed = v) } }
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        0.6f to loc("Плавно", "Smooth"),
-                        1.0f to "1.0x",
-                        1.5f to loc("Быстро", "Fast"),
-                        2.0f to loc("Макс", "Max")
-                    ).forEach { (spd, lbl) ->
-                        SelectableChip(
-                            label = lbl,
-                            selected = kotlin.math.abs(config.animationSpeed - spd) < 0.08f,
-                            modifier = Modifier.weight(1f),
-                            onClick = { container.themeRepository.update { it.copy(animationSpeed = spd) } }
+                item(key = "iface_reader_bars") {
+                    AdaptiveSectionCard(title = loc("Панели чтения", "Reader bars")) {
+                        ToggleSettingRow(
+                            title = loc("Режим одной руки", "One-hand mode"),
+                            subtitle = loc("Перенести «Назад» в нижнюю панель", "Move Back button to bottom bar"),
+                            checked = config.viewerOneHandMode,
+                            onCheckedChange = { checked ->
+                                container.themeRepository.update { it.copy(viewerOneHandMode = checked) }
+                            }
+                        )
+                        ToggleSettingRow(
+                            title = loc("Полный экран при открытии", "Open in full screen"),
+                            checked = config.viewerStartImmersive,
+                            onCheckedChange = { checked ->
+                                container.themeRepository.update { it.copy(viewerStartImmersive = checked) }
+                            }
                         )
                     }
                 }
-
-                ToggleSettingRow(
-                    title = loc("Микроанимации иконок", "Icon micro-animations"),
-                    checked = config.microAnimations,
-                    onCheckedChange = { checked ->
-                        container.themeRepository.update { it.copy(microAnimations = checked) }
-                    }
-                )
-                ToggleSettingRow(
-                    title = loc("Виброотклик", "Haptic feedback"),
-                    checked = config.lensHaptics,
-                    onCheckedChange = { checked ->
-                        container.themeRepository.update { it.copy(lensHaptics = checked) }
-                    }
-                )
             }
-        }
-    }
-}
 
-@Composable
-private fun GeometrySubmenu(
-    container: AppContainer,
-    config: AppThemeConfig,
-    topExtraPadding: Dp,
-    bottomExtraPadding: Dp,
-    onBack: () -> Unit
-) {
-    val isEn = LocalIsEnglish.current
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp + topExtraPadding, bottom = bottomExtraPadding),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            SubmenuTopBar(
-                title = loc("Углы и плотность", "Corners & density"),
-                onBack = onBack,
-                trailingAction = {
-                    IconButton(onClick = { container.themeRepository.resetGeometryAndPanels() }) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = loc("Сбросить", "Reset"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            )
-        }
-
-        item {
-            AdaptiveSectionCard(title = loc("Карточки файлов", "File rows")) {
-                // Live interactive preview of file tiles
-                val previewItems = if (isEn) {
-                    listOf(
-                        Triple("PDF", Color(0xFFDC2626), "Report_2026.pdf"),
-                        Triple("MD", Color(0xFF475569), "Notes.md")
-                    )
-                } else {
-                    listOf(
-                        Triple("PDF", Color(0xFFDC2626), "Отчёт_2026.pdf"),
-                        Triple("MD", Color(0xFF475569), "Заметки.md")
-                    )
-                }
-                val badgeShape = adaptiveBadgeShape(config)
-                val badgeSize = config.fileBadgeSizeDp.coerceIn(30, 58)
-                val badgeFontSp = (badgeSize * 0.24f).coerceIn(8.5f, 13.5f).sp
-                val cardCorner = adaptiveCornerDp(config)
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(if (config.fileListSeparated) 6.dp else 0.dp)
-                ) {
-                    previewItems.forEachIndexed { idx, (ext, badgeCol, title) ->
-                        val tileShape = if (config.fileListSeparated) {
-                            RoundedCornerShape(cardCorner)
+            InterfaceLayoutTab.SHAPE -> {
+                item(key = "iface_file_rows") {
+                    AdaptiveSectionCard(title = loc("Карточки файлов", "File rows")) {
+                        val previewItems = if (isEn) {
+                            listOf(
+                                Triple("PDF", Color(0xFFDC2626), "Report_2026.pdf"),
+                                Triple("MD", Color(0xFF475569), "Notes.md")
+                            )
                         } else {
-                            RoundedCornerShape(
-                                topStart = if (idx == 0) cardCorner else 0.dp,
-                                topEnd = if (idx == 0) cardCorner else 0.dp,
-                                bottomStart = if (idx == previewItems.lastIndex) cardCorner else 0.dp,
-                                bottomEnd = if (idx == previewItems.lastIndex) cardCorner else 0.dp
+                            listOf(
+                                Triple("PDF", Color(0xFFDC2626), "Отчёт_2026.pdf"),
+                                Triple("MD", Color(0xFF475569), "Заметки.md")
                             )
                         }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(tileShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f))
-                                .padding(horizontal = 12.dp, vertical = config.uiDensity.rowVerticalDp.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        val badgeShape = adaptiveBadgeShape(config)
+                        val badgeSize = config.fileBadgeSizeDp.coerceIn(30, 58)
+                        val badgeFontSp = (badgeSize * 0.24f).coerceIn(8.5f, 13.5f).sp
+                        val cardCorner = adaptiveCornerDp(config)
+
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(if (config.fileListSeparated) 6.dp else 0.dp)
                         ) {
-                            Box(
+                            previewItems.forEachIndexed { idx, (ext, badgeCol, title) ->
+                                val tileShape = if (config.fileListSeparated) {
+                                    RoundedCornerShape(cardCorner)
+                                } else {
+                                    RoundedCornerShape(
+                                        topStart = if (idx == 0) cardCorner else 0.dp,
+                                        topEnd = if (idx == 0) cardCorner else 0.dp,
+                                        bottomStart = if (idx == previewItems.lastIndex) cardCorner else 0.dp,
+                                        bottomEnd = if (idx == previewItems.lastIndex) cardCorner else 0.dp
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(tileShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f))
+                                        .padding(horizontal = 12.dp, vertical = config.uiDensity.rowVerticalDp.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(badgeSize.dp)
+                                            .clip(badgeShape)
+                                            .background(badgeCol),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = ext,
+                                            color = Color.White,
+                                            fontSize = badgeFontSp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = if (idx == 0) loc(isEn, "142 КБ • Стр. 1/4", "142 KB • p. 1/4")
+                                            else loc(isEn, "2 КБ • Документы", "2 KB • Documents"),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = loc("Форма значков", "Badge shape"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FileBadgeShape.entries.chunked(3).forEach { rowShapes ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowShapes.forEach { shapeOption ->
+                                        SelectableChip(
+                                            label = shapeOption.label(isEn),
+                                            selected = config.fileBadgeShape == shapeOption,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                container.themeRepository.update { it.copy(fileBadgeShape = shapeOption) }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        LabeledSliderRow(
+                            label = loc("Размер значков", "Badge size"),
+                            valueText = "${config.fileBadgeSizeDp} dp",
+                            value = config.fileBadgeSizeDp.toFloat(),
+                            range = 30f..58f,
+                            onValueChange = { v -> container.themeRepository.update { it.copy(fileBadgeSizeDp = v.toInt()) } }
+                        )
+
+                        ToggleSettingRow(
+                            title = loc("Отдельные карточки", "Separate cards"),
+                            checked = config.fileListSeparated,
+                            onCheckedChange = { checked ->
+                                container.themeRepository.update { it.copy(fileListSeparated = checked) }
+                            }
+                        )
+                    }
+                }
+
+                item(key = "iface_corners") {
+                    AdaptiveSectionCard(title = loc("Скругление углов", "Corner radius")) {
+                        LabeledSliderRow(
+                            label = loc("Карточки", "Cards"),
+                            valueText = "${config.cornerRadiusDp} dp",
+                            value = config.cornerRadiusDp.toFloat(),
+                            range = 0f..32f,
+                            onValueChange = { v -> container.themeRepository.update { it.copy(cornerRadiusDp = v.toInt()) } }
+                        )
+                        LabeledSliderRow(
+                            label = loc("Кнопки и поиск", "Buttons & search"),
+                            valueText = "${config.chipCornerDp} dp",
+                            value = config.chipCornerDp.toFloat(),
+                            range = 0f..28f,
+                            onValueChange = { v -> container.themeRepository.update { it.copy(chipCornerDp = v.toInt()) } }
+                        )
+                        LabeledSliderRow(
+                            label = loc("Панель навигации", "Navigation bar"),
+                            valueText = "${config.barCornerDp} dp",
+                            value = config.barCornerDp.toFloat(),
+                            range = 0f..36f,
+                            onValueChange = { v -> container.themeRepository.update { it.copy(barCornerDp = v.toInt()) } }
+                        )
+                    }
+                }
+
+                item(key = "iface_density") {
+                    AdaptiveSectionCard(title = loc("Плотность", "Density")) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            UiDensity.entries.forEach { d ->
+                                SelectableChip(
+                                    label = d.label(isEn),
+                                    selected = config.uiDensity == d,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { container.themeRepository.update { it.copy(uiDensity = d) } }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            InterfaceLayoutTab.MOTION -> {
+                item(key = "iface_anim_preview") {
+                    AdaptiveSectionCard(title = loc("Предпросмотр", "Preview")) {
+                        AnimatedContent(
+                            targetState = demoStep,
+                            transitionSpec = { buildNavTransition(config, forward = true) },
+                            label = "animPreview"
+                        ) { step ->
+                            val labels = if (isEn) {
+                                listOf("Files", "Favorites", "Settings")
+                            } else {
+                                listOf("Файлы", "Избранное", "Настройки")
+                            }
+                            Row(
                                 modifier = Modifier
-                                    .size(badgeSize.dp)
-                                    .clip(badgeShape)
-                                    .background(badgeCol),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(adaptiveChipCornerDp(config)))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .clickable { demoStep = (demoStep + 1) % labels.size }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = ext,
-                                    color = Color.White,
-                                    fontSize = badgeFontSp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
+                                    text = labels[step],
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = if (idx == 0) loc(isEn, "142 КБ • Стр. 1/4", "142 KB • p. 1/4")
-                                    else loc(isEn, "2 КБ • Документы", "2 KB • Documents"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
+                                    text = loc("Тест →", "Tap →"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
                     }
                 }
 
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = loc("Форма значков", "Badge shape"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FileBadgeShape.entries.chunked(3).forEach { rowShapes ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowShapes.forEach { shapeOption ->
-                                SelectableChip(
-                                    label = shapeOption.label(isEn),
-                                    selected = config.fileBadgeShape == shapeOption,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        container.themeRepository.update { it.copy(fileBadgeShape = shapeOption) }
+                item(key = "iface_transitions") {
+                    AdaptiveSectionCard(title = loc("Переходы", "Transitions")) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NavTransitionStyle.entries.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    pair.forEach { st ->
+                                        SelectableChip(
+                                            label = st.label(isEn),
+                                            selected = config.navTransitionStyle == st,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                container.themeRepository.update { it.copy(navTransitionStyle = st) }
+                                                demoStep = (demoStep + 1) % 3
+                                            }
+                                        )
                                     }
-                                )
+                                }
                             }
                         }
                     }
                 }
 
-                LabeledSliderRow(
-                    label = loc("Размер значков", "Badge size"),
-                    valueText = "${config.fileBadgeSizeDp} dp",
-                    value = config.fileBadgeSizeDp.toFloat(),
-                    range = 30f..58f,
-                    onValueChange = { v -> container.themeRepository.update { it.copy(fileBadgeSizeDp = v.toInt()) } }
-                )
-
-                ToggleSettingRow(
-                    title = loc("Отдельные карточки", "Separate cards"),
-                    checked = config.fileListSeparated,
-                    onCheckedChange = { checked ->
-                        container.themeRepository.update { it.copy(fileListSeparated = checked) }
-                    }
-                )
-            }
-        }
-
-        item {
-            AdaptiveSectionCard(title = loc("Скругление углов", "Corner radius")) {
-                LabeledSliderRow(
-                    label = loc("Карточки", "Cards"),
-                    valueText = "${config.cornerRadiusDp} dp",
-                    value = config.cornerRadiusDp.toFloat(),
-                    range = 0f..32f,
-                    onValueChange = { v -> container.themeRepository.update { it.copy(cornerRadiusDp = v.toInt()) } }
-                )
-                LabeledSliderRow(
-                    label = loc("Кнопки и поиск", "Buttons & search"),
-                    valueText = "${config.chipCornerDp} dp",
-                    value = config.chipCornerDp.toFloat(),
-                    range = 0f..28f,
-                    onValueChange = { v -> container.themeRepository.update { it.copy(chipCornerDp = v.toInt()) } }
-                )
-                LabeledSliderRow(
-                    label = loc("Панель навигации", "Navigation bar"),
-                    valueText = "${config.barCornerDp} dp",
-                    value = config.barCornerDp.toFloat(),
-                    range = 0f..36f,
-                    onValueChange = { v -> container.themeRepository.update { it.copy(barCornerDp = v.toInt()) } }
-                )
-            }
-        }
-
-        item {
-            AdaptiveSectionCard(title = loc("Плотность", "Density")) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    UiDensity.entries.forEach { d ->
-                        SelectableChip(
-                            label = d.label(isEn),
-                            selected = config.uiDensity == d,
-                            modifier = Modifier.weight(1f),
-                            onClick = { container.themeRepository.update { it.copy(uiDensity = d) } }
+                item(key = "iface_speed") {
+                    AdaptiveSectionCard(title = loc("Скорость и отклик", "Speed & feedback")) {
+                        LabeledSliderRow(
+                            label = loc("Скорость", "Speed"),
+                            valueText = "%.2fx".format(config.animationSpeed),
+                            value = config.animationSpeed,
+                            range = 0.5f..2.0f,
+                            onValueChange = { v -> container.themeRepository.update { it.copy(animationSpeed = v) } }
                         )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PanelsSubmenu(
-    container: AppContainer,
-    config: AppThemeConfig,
-    topExtraPadding: Dp,
-    bottomExtraPadding: Dp,
-    onBack: () -> Unit
-) {
-    val isEn = LocalIsEnglish.current
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp + topExtraPadding, bottom = bottomExtraPadding),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            SubmenuTopBar(
-                title = loc("Панели и навигация", "Bars & navigation"),
-                onBack = onBack,
-                trailingAction = {
-                    IconButton(onClick = { container.themeRepository.resetGeometryAndPanels() }) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = loc("Сбросить", "Reset"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            )
-        }
-
-        item {
-            AdaptiveSectionCard(title = loc("Панель навигации", "Navigation bar")) {
-                Text(
-                    text = loc("Расположение", "Position"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NavBarPosition.entries.forEach { pos ->
-                        SelectableChip(
-                            label = pos.label(isEn),
-                            selected = config.navBarPosition == pos,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { container.themeRepository.update { it.copy(navBarPosition = pos) } }
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = loc("Подписи вкладок", "Tab labels"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NavLabelMode.entries.forEach { lm ->
-                        SelectableChip(
-                            label = lm.label(isEn),
-                            selected = config.navLabelMode == lm,
-                            modifier = Modifier.weight(1f),
-                            onClick = { container.themeRepository.update { it.copy(navLabelMode = lm) } }
-                        )
-                    }
-                }
-
-                LabeledSliderRow(
-                    label = loc("Высота панели", "Bar height"),
-                    valueText = "${config.navBarHeightDp} dp",
-                    value = config.navBarHeightDp.toFloat(),
-                    range = 52f..74f,
-                    onValueChange = { v -> container.themeRepository.update { it.copy(navBarHeightDp = v.toInt()) } }
-                )
-            }
-        }
-
-        item {
-            AdaptiveSectionCard(title = loc("Кнопка добавления", "Add button")) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FabPosition.entries.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            pair.forEach { fp ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                0.6f to loc("Плавно", "Smooth"),
+                                1.0f to "1.0x",
+                                1.5f to loc("Быстро", "Fast"),
+                                2.0f to loc("Макс", "Max")
+                            ).forEach { (spd, lbl) ->
                                 SelectableChip(
-                                    label = fp.label(isEn),
-                                    selected = config.fabPosition == fp,
+                                    label = lbl,
+                                    selected = kotlin.math.abs(config.animationSpeed - spd) < 0.08f,
                                     modifier = Modifier.weight(1f),
-                                    onClick = { container.themeRepository.update { it.copy(fabPosition = fp) } }
+                                    onClick = { container.themeRepository.update { it.copy(animationSpeed = spd) } }
                                 )
                             }
                         }
+
+                        ToggleSettingRow(
+                            title = loc("Микроанимации иконок", "Icon micro-animations"),
+                            checked = config.microAnimations,
+                            onCheckedChange = { checked ->
+                                container.themeRepository.update { it.copy(microAnimations = checked) }
+                            }
+                        )
+                        ToggleSettingRow(
+                            title = loc("Виброотклик", "Haptic feedback"),
+                            checked = config.lensHaptics,
+                            onCheckedChange = { checked ->
+                                container.themeRepository.update { it.copy(lensHaptics = checked) }
+                            }
+                        )
                     }
                 }
-            }
-        }
-
-        item {
-            AdaptiveSectionCard(title = loc("Панели чтения", "Reader bars")) {
-                ToggleSettingRow(
-                    title = loc("Режим одной руки", "One-hand mode"),
-                    subtitle = loc("Перенести «Назад» в нижнюю панель", "Move Back button to bottom bar"),
-                    checked = config.viewerOneHandMode,
-                    onCheckedChange = { checked ->
-                        container.themeRepository.update { it.copy(viewerOneHandMode = checked) }
-                    }
-                )
-                ToggleSettingRow(
-                    title = loc("Полный экран при открытии", "Open in full screen"),
-                    checked = config.viewerStartImmersive,
-                    onCheckedChange = { checked ->
-                        container.themeRepository.update { it.copy(viewerStartImmersive = checked) }
-                    }
-                )
             }
         }
     }
@@ -1569,6 +1592,7 @@ private fun PanelsSubmenu(
 @Composable
 private fun PresetCard(
     preset: AppStylePreset,
+    selected: Boolean,
     onClick: () -> Unit
 ) {
     val isEn = LocalIsEnglish.current
@@ -1576,40 +1600,62 @@ private fun PresetCard(
     val accent = Color(preset.previewAccent)
     val isLightPreset = preset == AppStylePreset.WARM_PAPER
     val fg = if (isLightPreset) Color(0xFF1A1A1A) else Color(0xFFF3F4F6)
+    val cardShape = RoundedCornerShape(16.dp)
 
     Column(
         modifier = Modifier
-            .width(142.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .width(146.dp)
+            .clip(cardShape)
             .background(bg)
-            .border(1.dp, fg.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) accent else fg.copy(alpha = 0.14f),
+                shape = cardShape
+            )
+            .semantics { this.selected = selected }
+            .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(14.dp)
-                    .clip(
-                        when (preset) {
-                            AppStylePreset.PIXEL_EXPRESSIVE -> M3ExpressiveShape.COOKIE.toComposeShape()
-                            AppStylePreset.WINDOWS_FLUENT -> RoundedCornerShape(3.dp)
-                            else -> CircleShape
-                        }
-                    )
-                    .background(accent)
-            )
-            Box(
-                modifier = Modifier
-                    .height(6.dp)
-                    .width(44.dp)
-                    .clip(CircleShape)
-                    .background(fg.copy(alpha = 0.25f))
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(14.dp)
+                        .clip(
+                            when (preset) {
+                                AppStylePreset.PIXEL_EXPRESSIVE -> M3ExpressiveShape.COOKIE.toComposeShape()
+                                AppStylePreset.WINDOWS_FLUENT -> RoundedCornerShape(3.dp)
+                                else -> CircleShape
+                            }
+                        )
+                        .background(accent)
+                )
+                Box(
+                    modifier = Modifier
+                        .height(6.dp)
+                        .width(42.dp)
+                        .clip(CircleShape)
+                        .background(fg.copy(alpha = 0.25f))
+                )
+            }
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = loc("Выбрано", "Selected"),
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+            } else {
+                Spacer(Modifier.size(18.dp))
+            }
         }
         Spacer(Modifier.height(2.dp))
         Text(
@@ -1617,13 +1663,15 @@ private fun PresetCard(
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = fg,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = preset.subtitle(isEn),
             fontSize = 11.sp,
             lineHeight = 14.sp,
             color = fg.copy(alpha = 0.68f),
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
@@ -2551,6 +2599,15 @@ private fun AboutSubmenu(
             AdaptiveSectionCard(title = "GlassDocs") {
                 StatLine(loc("Версия", "Version"), BuildConfig.VERSION_NAME)
                 StatLine(loc("Режим", "Mode"), loc("Офлайн", "Offline"))
+                Spacer(Modifier.height(4.dp))
+                FilledTonalButton(
+                    onClick = {
+                        container.themeRepository.update { it.copy(onboardingCompleted = false) }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(loc("Показать экран знакомства", "Replay welcome screen"))
+                }
             }
         }
 
@@ -2625,57 +2682,100 @@ private fun SubmenuTopBar(
     ) {
         when (config.style) {
             UiStyle.LIQUID_GLASS -> {
-                SurfaceGlassContainer(
-                    shape = CircleShape,
-                    lightweight = true,
+                val backInteraction = remember { MutableInteractionSource() }
+                Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clickable(onClick = onBack)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(
+                            interactionSource = backInteraction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onBack
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    SurfaceGlassContainer(
+                        shape = CircleShape,
+                        lightweight = true,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .indication(backInteraction, LocalIndication.current)
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = backLabel,
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            UiStyle.MATERIAL_3_EXPRESSIVE -> {
+                val backInteraction = remember { MutableInteractionSource() }
+                val backShape = adaptiveStyleIconShape(config)
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(
+                            interactionSource = backInteraction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onBack
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(backShape)
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .indication(backInteraction, LocalIndication.current),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = backLabel,
-                            tint = MaterialTheme.colorScheme.onBackground,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
 
-            UiStyle.MATERIAL_3_EXPRESSIVE -> {
+            UiStyle.FLUENT_2 -> {
+                val backInteraction = remember { MutableInteractionSource() }
+                val backShape = RoundedCornerShape(config.fluentCornerDp.dp)
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(adaptiveStyleIconShape(config))
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .clickable(onClick = onBack),
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(
+                            interactionSource = backInteraction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onBack
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = backLabel,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            UiStyle.FLUENT_2 -> {
-                SurfaceGlassContainer(
-                    shape = RoundedCornerShape(config.fluentCornerDp.dp),
-                    lightweight = true,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clickable(onClick = onBack)
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = backLabel,
-                            tint = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(19.dp)
-                        )
+                    SurfaceGlassContainer(
+                        shape = backShape,
+                        lightweight = true,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(backShape)
+                            .indication(backInteraction, LocalIndication.current)
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = backLabel,
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                 }
             }

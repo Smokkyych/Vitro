@@ -26,3 +26,8 @@ engine/office/src/main/jniLibs/
 # Android build outputs
 *.apk
 *.aab
+
+# Local design & product context (Impeccable)
+PRODUCT.md
+DESIGN.md
+.impeccable/

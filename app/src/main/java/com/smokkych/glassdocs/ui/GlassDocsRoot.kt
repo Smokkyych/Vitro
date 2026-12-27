@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -18,6 +19,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,17 +36,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,12 +66,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,10 +78,12 @@ import com.smokkych.glassdocs.MainNavViewModel
 import com.smokkych.glassdocs.core.files.suspendRunCatching
 import com.smokkych.glassdocs.core.ui.AdaptiveModalHostState
 import com.smokkych.glassdocs.core.ui.AdaptiveModalOverlay
+import com.smokkych.glassdocs.core.ui.ElasticFloatingFab
 import com.smokkych.glassdocs.core.ui.FabPosition
 import com.smokkych.glassdocs.core.ui.GlassBackgroundStyle
 import com.smokkych.glassdocs.core.ui.GlassSurface
 import com.smokkych.glassdocs.core.ui.LiquidBottomBar
+import com.smokkych.glassdocs.core.ui.LiquidGlassDockWithFab
 import com.smokkych.glassdocs.core.ui.LiquidNavItem
 import com.smokkych.glassdocs.core.ui.LocalGlassBackdrop
 import com.smokkych.glassdocs.core.ui.LocalIsDarkTheme
@@ -93,10 +91,8 @@ import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.LocalModalHost
 import com.smokkych.glassdocs.core.ui.LocalSurfaceBackdrop
 import com.smokkych.glassdocs.core.ui.LocalThemeConfig
-import com.smokkych.glassdocs.core.ui.M3ExpressiveShape
 import com.smokkych.glassdocs.core.ui.NavBarPosition
 import com.smokkych.glassdocs.core.ui.UiStyle
-import com.smokkych.glassdocs.core.ui.adaptiveFabShape
 import com.smokkych.glassdocs.core.ui.buildNavTransition
 import com.smokkych.glassdocs.core.ui.glassRoot
 import com.smokkych.glassdocs.core.ui.loc
@@ -168,7 +164,8 @@ fun GlassDocsRoot(
     var fabMenuExpanded by remember { mutableStateOf(false) }
 
     val openDoc = activeDocument
-    val needsBackdrop = themeConfig.style.usesLiveBackdrop && openDoc == null
+    val showOnboarding = !themeConfig.onboardingCompleted && openDoc == null
+    val needsBackdrop = themeConfig.style.usesLiveBackdrop && openDoc == null && !showOnboarding
     val backdrop = if (needsBackdrop) rememberGlassBackdrop() else null
 
     BackHandler(enabled = modalHost.isShowing && openDoc == null) {
@@ -351,55 +348,13 @@ fun GlassDocsRoot(
             }
     }
 
+    val fabLabel = loc("Открыть или создать файл", "Open or create file")
     val fabButton: @Composable () -> Unit = {
-        val fabSize = (themeConfig.navBarHeightDp - 4).coerceIn(52, 64).dp
-        val fabShape = adaptiveFabShape(themeConfig)
-        val useCustomPathFab = themeConfig.style == UiStyle.MATERIAL_3_EXPRESSIVE &&
-            themeConfig.m3ExpressiveFab &&
-            themeConfig.m3Shape != M3ExpressiveShape.ARCH &&
-            themeConfig.m3Shape != M3ExpressiveShape.PILL
-        if (useCustomPathFab) {
-            // Avoid HWUI/Skia RenderNode shadow tessellation on concave GenericShape paths
-            // (can hang/crash RenderThread on ColorOS 17 / Android 17): cast a convex CircleShape
-            // shadow underneath and clip the expressive shape cleanly on top.
-            Box(
-                modifier = Modifier
-                    .size(fabSize)
-                    .shadow(
-                        elevation = 6.dp,
-                        shape = CircleShape,
-                        clip = false
-                    )
-                    .clip(fabShape)
-                    .background(MaterialTheme.colorScheme.primary)
-                    .clickable(
-                        role = Role.Button,
-                        onClick = { fabMenuExpanded = !fabMenuExpanded }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (fabMenuExpanded) Icons.Rounded.Close else Icons.Rounded.Add,
-                    contentDescription = loc("Открыть или создать файл", "Open or create file"),
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(25.dp)
-                )
-            }
-        } else {
-            FloatingActionButton(
-                onClick = { fabMenuExpanded = !fabMenuExpanded },
-                shape = fabShape,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(fabSize)
-            ) {
-                Icon(
-                    imageVector = if (fabMenuExpanded) Icons.Rounded.Close else Icons.Rounded.Add,
-                    contentDescription = loc("Открыть или создать файл", "Open or create file"),
-                    modifier = Modifier.size(25.dp)
-                )
-            }
-        }
+        ElasticFloatingFab(
+            expanded = fabMenuExpanded,
+            contentDescription = fabLabel,
+            onClick = { fabMenuExpanded = !fabMenuExpanded }
+        )
     }
 
     CompositionLocalProvider(
@@ -408,6 +363,15 @@ fun GlassDocsRoot(
         LocalModalHost provides modalHost
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            if (showOnboarding) {
+                OnboardingOverlay(
+                    container = container,
+                    onRequestScannerAccess = requestScannerPermission,
+                    onComplete = {
+                        container.themeRepository.update { it.copy(onboardingCompleted = true) }
+                    }
+                )
+            } else {
             // Outer content layer recorded for floating chrome (bottom bar, FAB popover) when backdrop is active
             Box(
                 modifier = Modifier
@@ -459,8 +423,12 @@ fun GlassDocsRoot(
                             0 -> FilesTabScreen(
                                 container = container,
                                 onOpenDocument = { navViewModel.openDocument(it) },
+                                onOpenFilePicker = { openDocLauncher.launch(arrayOf("*/*")) },
                                 onPinFolderClick = { pinFolderLauncher.launch(null) },
                                 onRequestScannerAccess = requestScannerPermission,
+                                onOpenPdfTool = { tool -> navViewModel.openPdfTool(tool.id) },
+                                onOpenConverter = { navViewModel.selectTab(2) },
+                                onShowMessage = { msg -> scope.launch { rootSnackbarHost.showSnackbar(msg) } },
                                 topExtraPadding = topExtraPad,
                                 bottomExtraPadding = bottomExtraPad,
                                 showHeaderAddButton = themeConfig.fabPosition == FabPosition.IN_HEADER,
@@ -469,6 +437,10 @@ fun GlassDocsRoot(
                             1 -> FavoritesTabScreen(
                                 container = container,
                                 onOpenDocument = { navViewModel.openDocument(it) },
+                                onGoToFiles = { navViewModel.selectTab(0) },
+                                onOpenPdfTool = { tool -> navViewModel.openPdfTool(tool.id) },
+                                onOpenConverter = { navViewModel.selectTab(2) },
+                                onShowMessage = { msg -> scope.launch { rootSnackbarHost.showSnackbar(msg) } },
                                 topExtraPadding = topExtraPad,
                                 bottomExtraPadding = bottomExtraPad
                             )
@@ -492,6 +464,25 @@ fun GlassDocsRoot(
                         }
                     }
                 }
+            }
+
+            // Tap-outside scrim closing the FAB popover cleanly without leaking taps into the list behind it
+            AnimatedVisibility(
+                visible = fabMenuExpanded,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(120)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = if (isDark) 0.28f else 0.14f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { fabMenuExpanded = false }
+                        )
+                )
             }
 
             // Floating + FAB Popover Menu
@@ -693,31 +684,52 @@ fun GlassDocsRoot(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (themeConfig.fabPosition == FabPosition.LEFT_INLINE) {
-                            fabButton()
-                        }
+                    val isInlineFab = themeConfig.fabPosition == FabPosition.RIGHT_INLINE ||
+                        themeConfig.fabPosition == FabPosition.LEFT_INLINE
 
-                        LiquidBottomBar(
+                    if (themeConfig.style == UiStyle.LIQUID_GLASS && isInlineFab) {
+                        LiquidGlassDockWithFab(
                             items = navItems,
                             selectedIndex = selectedTab,
                             onSelect = { idx ->
                                 navViewModel.selectTab(idx)
                                 fabMenuExpanded = false
                             },
-                            modifier = Modifier.weight(1f)
+                            fabExpanded = fabMenuExpanded,
+                            fabOnLeft = themeConfig.fabPosition == FabPosition.LEFT_INLINE,
+                            fabContentDescription = fabLabel,
+                            onFabClick = { fabMenuExpanded = !fabMenuExpanded },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
                         )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (themeConfig.fabPosition == FabPosition.LEFT_INLINE) {
+                                fabButton()
+                            }
 
-                        if (themeConfig.fabPosition == FabPosition.RIGHT_INLINE) {
-                            fabButton()
+                            LiquidBottomBar(
+                                items = navItems,
+                                selectedIndex = selectedTab,
+                                onSelect = { idx ->
+                                    navViewModel.selectTab(idx)
+                                    fabMenuExpanded = false
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            if (themeConfig.fabPosition == FabPosition.RIGHT_INLINE) {
+                                fabButton()
+                            }
                         }
                     }
                 }
@@ -733,6 +745,7 @@ fun GlassDocsRoot(
 
             // Live-backdrop modal dialog overlay (real Kyant0 Liquid Glass / M3 Expressive / Fluent 2 dialogs)
             AdaptiveModalOverlay(host = modalHost)
+            }
 
             // Full-screen ViewerScreen mounted as a sibling overlay so tab/scroll/converter states persist across opens,
             // keyed on openDoc.id so in-place document replacements cleanly reset state and close previous engines.
@@ -780,7 +793,7 @@ private fun FabMenuItem(
 }
 
 @Composable
-private fun GlassBackdropCanvas(
+internal fun GlassBackdropCanvas(
     style: GlassBackgroundStyle,
     primary: Color,
     isDark: Boolean

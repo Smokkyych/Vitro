@@ -84,7 +84,7 @@ enum class GlassBackgroundStyle(val labelRu: String, val labelEn: String) {
 enum class LensStyle(val labelRu: String, val labelEn: String) {
     CRYSTAL("Хрустальная", "Crystal"),
     OUTLINE("Контурная", "Outline"),
-    TINTED("Тонированная", "Tinted");
+    TINTED("Цветная", "Tinted");
 
     fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
@@ -252,6 +252,7 @@ enum class AppStylePreset(
 }
 
 data class AppThemeConfig(
+    val onboardingCompleted: Boolean = false,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val style: UiStyle = UiStyle.LIQUID_GLASS,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -652,6 +653,7 @@ class ThemeRepository(context: Context) {
         val tuningVersion = prefs.getInt("liquid_glass_tuning_v", 0)
         val upgradeOptics = tuningVersion < 2
         val loaded = AppThemeConfig(
+            onboardingCompleted = prefs.getBoolean("onboarding_completed", false),
             appLanguage = enumPref("app_language", AppLanguage.SYSTEM),
             style = enumPref("style", UiStyle.LIQUID_GLASS),
             themeMode = enumPref("theme_mode", ThemeMode.SYSTEM),
@@ -721,6 +723,7 @@ class ThemeRepository(context: Context) {
     private fun save(c: AppThemeConfig) {
         prefs.edit {
             putInt("liquid_glass_tuning_v", 2)
+            putBoolean("onboarding_completed", c.onboardingCompleted)
             putString("app_language", c.appLanguage.name)
             putString("style", c.style.name)
             putString("theme_mode", c.themeMode.name)

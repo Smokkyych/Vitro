@@ -2,6 +2,7 @@ package com.smokkych.glassdocs
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -17,6 +18,7 @@ import com.smokkych.glassdocs.core.files.DocumentItem
 import com.smokkych.glassdocs.core.files.FileSafetyUtils
 import com.smokkych.glassdocs.core.ui.GlassDocsTheme
 import com.smokkych.glassdocs.core.ui.LocalIsDarkTheme
+import com.smokkych.glassdocs.core.ui.PageReadingMode
 import com.smokkych.glassdocs.engine.pdf.PdfInkStroke
 import com.smokkych.glassdocs.ui.GlassDocsRoot
 import kotlinx.coroutines.Job
@@ -96,6 +98,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         navViewModel = ViewModelProvider(this)[MainNavViewModel::class.java]
         if (savedInstanceState == null) {
             handleViewIntent(intent)
@@ -105,6 +110,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val themeConfig by container.themeRepository.config.collectAsState()
+            val activeDocument by navViewModel.activeDocument.collectAsState()
             val incomingUri by incomingUriFlow.collectAsState()
             val blockedUriWarning by blockedUriWarningFlow.collectAsState()
 
@@ -117,9 +123,15 @@ class MainActivity : ComponentActivity() {
                 customFontManager = container.customFontManager
             ) {
                 val isDark = LocalIsDarkTheme.current
-                LaunchedEffect(isDark) {
+                // Match status/nav bar icon polarity to the open document page mode when viewing a file
+                val systemBarsDark = if (activeDocument != null) {
+                    themeConfig.pageMode == PageReadingMode.SMART_DARK
+                } else {
+                    isDark
+                }
+                LaunchedEffect(systemBarsDark) {
                     enableEdgeToEdge(
-                        statusBarStyle = if (isDark) {
+                        statusBarStyle = if (systemBarsDark) {
                             SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                         } else {
                             SystemBarStyle.light(
@@ -127,7 +139,7 @@ class MainActivity : ComponentActivity() {
                                 android.graphics.Color.TRANSPARENT
                             )
                         },
-                        navigationBarStyle = if (isDark) {
+                        navigationBarStyle = if (systemBarsDark) {
                             SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                         } else {
                             SystemBarStyle.light(
@@ -136,6 +148,9 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        window.isNavigationBarContrastEnforced = false
+                    }
                 }
 
                 GlassDocsRoot(

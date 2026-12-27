@@ -51,6 +51,121 @@ object GlassShaders {
     """
 
     /**
+     * Unified iOS 26 / Liquid Glass SDF metaball shader fusing the floating navigation pill
+     * and the translucent "+" glass orb with polynomial smooth-minimum (smin), continuous edge
+     * refraction, optional RGB chromatic dispersion, and unbroken specular rim highlights.
+     */
+    const val LIQUID_DOCK_METABALL_AGSL = """
+        uniform shader content;
+        uniform float2 offset;
+        uniform float2 barCenter;
+        uniform float2 barHalfSize;
+        uniform float barRadius;
+        uniform float2 fabCenter;
+        uniform float2 fabRadii;
+        uniform float mergeK;
+        uniform float refractionHeight;
+        uniform float refractionAmount;
+        uniform float chromaAmount;
+        uniform float4 barTint;
+        uniform float4 fabTint;
+        uniform float4 rimColor;
+        uniform float rimWidth;
+        uniform float shadowAlpha;
+        uniform float shadowRadius;
+
+        float sdRoundedRect(float2 p, float2 halfSize, float r) {
+            float cr = min(r, min(halfSize.x, halfSize.y));
+            float2 q = abs(p) - (halfSize - float2(cr));
+            return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - cr;
+        }
+
+        float sdEllipse(float2 p, float2 r) {
+            float2 safeR = max(r, float2(1.0));
+            float2 q = p / safeR;
+            float k0 = length(q);
+            if (k0 < 0.0001) return -min(safeR.x, safeR.y);
+            float k1 = length(q / safeR);
+            return k0 * (k0 - 1.0) / max(k1, 0.0001);
+        }
+
+        float2 sceneSdf(float2 p) {
+            float dBar = sdRoundedRect(p - barCenter, barHalfSize, barRadius);
+            float dFab = sdEllipse(p - fabCenter, fabRadii);
+            if (mergeK <= 0.001) {
+                return float2(min(dBar, dFab), (dFab < dBar) ? 1.0 : 0.0);
+            }
+            float h = clamp(0.5 + 0.5 * (dFab - dBar) / mergeK, 0.0, 1.0);
+            float d = mix(dFab, dBar, h) - mergeK * h * (1.0 - h);
+            return float2(d, 1.0 - h);
+        }
+
+        half4 main(float2 coord) {
+            float2 p = coord + offset;
+            float2 res = sceneSdf(p);
+            float d = res.x;
+            float blend = res.y;
+
+            if (d > shadowRadius + 8.0) {
+                return half4(0.0);
+            }
+
+            float shA = 0.0;
+            if (shadowAlpha > 0.001 && d > -1.0) {
+                float dSh = sceneSdf(p - float2(0.0, 4.0)).x;
+                float shMask = smoothstep(shadowRadius, -2.0, dSh);
+                shA = shMask * shMask * shadowAlpha;
+            }
+
+            if (d > 1.2) {
+                return half4(0.0, 0.0, 0.0, half(shA));
+            }
+
+            float mask = smoothstep(0.85, -0.85, d);
+
+            float eps = 1.5;
+            float gx = sceneSdf(p + float2(eps, 0.0)).x - sceneSdf(p - float2(eps, 0.0)).x;
+            float gy = sceneSdf(p + float2(0.0, eps)).x - sceneSdf(p - float2(0.0, eps)).x;
+            float gLen = length(float2(gx, gy));
+            float2 grad = (gLen > 0.0001) ? (float2(gx, gy) / gLen) : float2(0.0, -1.0);
+
+            float sdClamped = min(d, 0.0);
+            float2 sampleCoord = coord;
+            float edgeNorm = 0.0;
+            if (refractionHeight > 0.5 && -sdClamped < refractionHeight) {
+                edgeNorm = clamp(1.0 - (-sdClamped) / refractionHeight, 0.0, 1.0);
+                float disp = (1.0 - sqrt(max(0.0, 1.0 - edgeNorm * edgeNorm))) * refractionAmount;
+                sampleCoord = coord - disp * grad;
+            }
+
+            half4 glassSample;
+            if (chromaAmount > 0.05 && edgeNorm > 0.04) {
+                float2 ca = grad * (chromaAmount * edgeNorm);
+                half r = content.eval(sampleCoord + ca).r;
+                half g = content.eval(sampleCoord).g;
+                half b = content.eval(sampleCoord - ca).b;
+                glassSample = half4(r, g, b, 1.0);
+            } else {
+                glassSample = content.eval(sampleCoord);
+            }
+
+            float4 tint = mix(barTint, fabTint, blend);
+            half3 rgb = mix(glassSample.rgb, half3(tint.rgb), half(tint.a));
+
+            float rimBand = smoothstep(rimWidth * 1.45, 0.0, abs(d + rimWidth * 0.45));
+            float topLeftLight = clamp(dot(grad, float2(-0.62, -0.78)), 0.0, 1.0);
+            float botRightBounce = clamp(dot(grad, float2(0.55, 0.83)), 0.0, 1.0) * 0.45;
+            float neckBoost = 4.0 * blend * (1.0 - blend);
+            float rimSpec = (0.30 + 0.70 * max(topLeftLight, botRightBounce) + 0.22 * neckBoost) * rimBand * rimColor.a;
+            rgb = clamp(rgb + half3(rimColor.rgb) * half(rimSpec), half3(0.0), half3(1.0));
+
+            float outA = mask + shA * (1.0 - mask);
+            half3 outRgb = rgb * half(mask);
+            return half4(outRgb, half(outA));
+        }
+    """
+
+    /**
      * Luminance-inverting HSL shader for PDF / Office pages in Smart Dark mode:
      * White paper -> soft dark slate (#16161A), black ink -> off-white (#ECEEF4),
      * while preserving hues of photos and charts.

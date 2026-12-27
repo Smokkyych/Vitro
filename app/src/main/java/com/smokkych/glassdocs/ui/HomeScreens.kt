@@ -6,14 +6,23 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,31 +33,41 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.MergeType
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,9 +87,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -130,8 +155,12 @@ private enum class LibrarySortMode(val labelRu: String, val labelEn: String) {
 fun FilesTabScreen(
     container: AppContainer,
     onOpenDocument: (DocumentItem) -> Unit,
+    onOpenFilePicker: () -> Unit = {},
     onPinFolderClick: () -> Unit,
     onRequestScannerAccess: () -> Unit,
+    onOpenPdfTool: (PdfToolkitTool) -> Unit = {},
+    onOpenConverter: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     topExtraPadding: Dp = 0.dp,
     bottomExtraPadding: Dp = 112.dp,
     showHeaderAddButton: Boolean = false,
@@ -151,7 +180,10 @@ fun FilesTabScreen(
     var showSortDialog by remember { mutableStateOf(false) }
     var activeSafFolder by remember { mutableStateOf<PinnedFolder?>(null) }
     var safFolderDocs by remember { mutableStateOf<List<DocumentItem>>(emptyList()) }
+    var quickActionDoc by remember { mutableStateOf<DocumentItem?>(null) }
+    var fileInfoDoc by remember { mutableStateOf<DocumentItem?>(null) }
     val scope = rememberCoroutineScope()
+    val recentIds = remember(recents) { recents.map { it.id }.toSet() }
 
     LaunchedEffect(activeSafFolder, recents) {
         safFolderDocs = activeSafFolder?.let {
@@ -178,6 +210,19 @@ fun FilesTabScreen(
         }
     }
 
+    val showContinueReading = query.isBlank() &&
+        selectedCategory == DocumentCategory.ALL &&
+        activeSafFolder == null &&
+        sortMode == LibrarySortMode.DATE_DESC
+    val continueReadingDoc = remember(showContinueReading, recents, mergedDocs) {
+        if (!showContinueReading) null
+        else recents.firstOrNull()?.takeIf { recent -> mergedDocs.any { it.id == recent.id } }
+    }
+    val listDocs = remember(mergedDocs, continueReadingDoc) {
+        if (continueReadingDoc == null) mergedDocs
+        else mergedDocs.filterNot { it.id == continueReadingDoc.id }
+    }
+
     val chipShape = RoundedCornerShape(adaptiveChipCornerDp(config))
     val sectionGap = config.uiDensity.listSpacingDp.dp
 
@@ -196,95 +241,150 @@ fun FilesTabScreen(
         item(key = "files_header") {
             ScreenTitleHeader(
                 title = loc("Документы", "Documents"),
-                subtitle = if (mergedDocs.isEmpty()) null else loc("${mergedDocs.size} файлов", "${mergedDocs.size} files"),
+                subtitle = if (mergedDocs.isEmpty()) null else formatFilesCount(mergedDocs.size, isEn),
                 trailing = {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val sortActive = sortMode != LibrarySortMode.DATE_DESC
-                        SurfaceGlassContainer(
-                            shape = chipShape,
-                            lightweight = true,
+                        val sortInteraction = remember { MutableInteractionSource() }
+                        Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clickable { showSortDialog = true }
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clickable(
+                                    role = Role.Button,
+                                    interactionSource = sortInteraction,
+                                    indication = null,
+                                    onClick = { showSortDialog = true }
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        if (sortActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                        else Color.Transparent
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Sort,
-                                    contentDescription = loc("Сортировка", "Sort"),
-                                    tint = if (sortActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-
-                        if (hasScanner) {
                             SurfaceGlassContainer(
                                 shape = chipShape,
                                 lightweight = true,
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .clickable(enabled = !isScanning) {
-                                        scope.launch { container.fileRepository.scanDeviceDocuments() }
-                                    }
+                                    .size(40.dp)
+                                    .clip(chipShape)
+                                    .indication(sortInteraction, LocalIndication.current)
                             ) {
                                 Box(
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            if (sortActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                            else Color.Transparent
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (isScanning) {
-                                        AdaptiveLoadingIndicator(size = 18.dp, strokeWidth = 2.dp)
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Refresh,
-                                            contentDescription = loc("Обновить", "Refresh"),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(19.dp)
-                                        )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                        contentDescription = loc("Сортировка", "Sort"),
+                                        tint = if (sortActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (hasScanner) {
+                            val refreshInteraction = remember { MutableInteractionSource() }
+                            Box(
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clickable(
+                                        enabled = !isScanning,
+                                        role = Role.Button,
+                                        interactionSource = refreshInteraction,
+                                        indication = null,
+                                        onClick = {
+                                            scope.launch { container.fileRepository.scanDeviceDocuments() }
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                SurfaceGlassContainer(
+                                    shape = chipShape,
+                                    lightweight = true,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(chipShape)
+                                        .indication(refreshInteraction, LocalIndication.current)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isScanning) {
+                                            AdaptiveLoadingIndicator(size = 18.dp, strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = loc("Обновить", "Refresh"),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         } else {
+                            val accessInteraction = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
-                                    .clip(chipShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                    .clickable { onRequestScannerAccess() }
-                                    .padding(horizontal = 11.dp, vertical = 7.dp)
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clickable(
+                                        role = Role.Button,
+                                        interactionSource = accessInteraction,
+                                        indication = null,
+                                        onClick = onRequestScannerAccess
+                                    ),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = loc("Доступ", "Access"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(chipShape)
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                        .indication(accessInteraction, LocalIndication.current)
+                                        .padding(horizontal = 13.dp, vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        text = loc("Доступ", "Access"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                         if (showHeaderAddButton) {
+                            val addInteraction = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(chipShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                                    .clickable(onClick = onHeaderAddClick),
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clickable(
+                                        role = Role.Button,
+                                        interactionSource = addInteraction,
+                                        indication = null,
+                                        onClick = onHeaderAddClick
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    Icons.Rounded.Add,
-                                    contentDescription = loc("Добавить", "Add"),
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(chipShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .indication(addInteraction, LocalIndication.current),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Add,
+                                        contentDescription = loc("Добавить", "Add"),
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -341,8 +441,15 @@ fun FilesTabScreen(
                         )
                     }
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }, modifier = Modifier.size(26.dp)) {
-                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        IconButton(
+                            onClick = { query = "" },
+                            modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = loc("Очистить поиск", "Clear search"),
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -446,7 +553,7 @@ fun FilesTabScreen(
                                 .clickable {
                                     activeSafFolder = if (isSelected) null else folder
                                 }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -463,24 +570,30 @@ fun FilesTabScreen(
                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Icon(
-                                Icons.Rounded.Close,
-                                contentDescription = loc("Открепить папку", "Unpin folder"),
-                                tint = if (isSelected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                                },
+                            Spacer(Modifier.width(4.dp))
+                            Box(
                                 modifier = Modifier
-                                    .size(15.dp)
-                                    .clickable {
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button) {
                                         if (isSelected) activeSafFolder = null
                                         scope.launch {
                                             container.fileRepository.unpinSafFolder(folder.treeUri)
                                         }
-                                    }
-                            )
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = loc("Открепить папку", "Unpin folder"),
+                                    tint = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                    },
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
                     item(key = "pin_folder_add_more") {
@@ -514,8 +627,20 @@ fun FilesTabScreen(
             }
         }
 
-        // Section Header (shown only when viewing a pinned folder or non-default sort)
-        if (activeSafFolder != null || sortMode != LibrarySortMode.DATE_DESC) {
+        // Continue Reading Hero Card (most recent document with quick resume & page progress)
+        if (continueReadingDoc != null) {
+            item(key = "files_continue_reading") {
+                ContinueReadingCard(
+                    item = continueReadingDoc,
+                    onClick = { onOpenDocument(continueReadingDoc) },
+                    onMoreClick = { quickActionDoc = continueReadingDoc }
+                )
+                Spacer(Modifier.height(sectionGap))
+            }
+        }
+
+        // Section Header (shown when Continue Reading hero is active, viewing a pinned folder, or non-default sort)
+        if ((continueReadingDoc != null && listDocs.isNotEmpty()) || activeSafFolder != null || sortMode != LibrarySortMode.DATE_DESC) {
             item(key = "files_list_header") {
                 Row(
                     modifier = Modifier
@@ -525,7 +650,8 @@ fun FilesTabScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = activeSafFolder?.displayName ?: loc("Файлы", "Files"),
+                        text = activeSafFolder?.displayName
+                            ?: if (continueReadingDoc != null) loc("Все документы", "All documents") else loc("Файлы", "Files"),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -547,32 +673,146 @@ fun FilesTabScreen(
 
         if (mergedDocs.isEmpty()) {
             item(key = "files_empty") {
-                AdaptiveSectionCard {
-                    Text(
-                        text = loc(
-                            "Документов пока нет. Нажмите +, чтобы открыть или создать файл.",
-                            "No documents yet. Tap + to open or create a file."
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                val hasActiveFilters = query.isNotBlank() || selectedCategory != DocumentCategory.ALL
+                val currentFolder = activeSafFolder
+                when {
+                    hasActiveFilters -> {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.SearchOff,
+                            title = loc("Ничего не найдено", "No matching documents"),
+                            body = if (query.isNotBlank()) {
+                                loc(
+                                    isEn,
+                                    "По запросу «$query» документов нет. Попробуйте изменить запрос или сбросить фильтр.",
+                                    "Nothing matches \"$query\". Try another query or reset active filters."
+                                )
+                            } else {
+                                loc(
+                                    isEn,
+                                    "В выбранной категории пока нет документов.",
+                                    "There are no documents in this category yet."
+                                )
+                            },
+                            primaryLabel = loc("Сбросить фильтры", "Reset filters"),
+                            onPrimaryClick = {
+                                query = ""
+                                selectedCategory = DocumentCategory.ALL
+                            }
+                        )
+                    }
+                    currentFolder != null -> {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.FolderOpen,
+                            title = loc(isEn, "В папке «${currentFolder.displayName}» пусто", "No documents in \"${currentFolder.displayName}\""),
+                            body = loc(
+                                isEn,
+                                "Поддерживаемые документы в этой папке не найдены.",
+                                "No supported documents were found in this pinned folder."
+                            ),
+                            primaryLabel = loc("Все документы", "All documents"),
+                            onPrimaryClick = { activeSafFolder = null }
+                        )
+                    }
+                    !hasScanner -> {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.FolderOpen,
+                            title = loc("Соберите документы в одном месте", "Bring your documents together"),
+                            body = loc(
+                                isEn,
+                                "Включите офлайн-сканер, чтобы автоматически найти PDF, Word и таблицы на устройстве — или откройте нужный файл вручную.",
+                                "Enable the offline scanner to find PDF, Word, and spreadsheets on your device automatically — or pick any file manually."
+                            ),
+                            primaryLabel = loc("Включить автосканер", "Enable auto-scanner"),
+                            onPrimaryClick = onRequestScannerAccess,
+                            secondaryLabel = loc("Открыть файл", "Open file"),
+                            onSecondaryClick = onOpenFilePicker
+                        )
+                    }
+                    else -> {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.Description,
+                            title = loc("Документов пока нет", "No documents yet"),
+                            body = loc(
+                                isEn,
+                                "Откройте PDF, Word, таблицу или текстовый файл с устройства — все файлы остаются строго офлайн.",
+                                "Open a PDF, Word doc, spreadsheet, or note from your device — everything stays strictly offline."
+                            ),
+                            primaryLabel = loc("Открыть файл", "Open file"),
+                            onPrimaryClick = onOpenFilePicker,
+                            secondaryLabel = loc("Обновить", "Refresh"),
+                            onSecondaryClick = {
+                                scope.launch { container.fileRepository.scanDeviceDocuments() }
+                            }
+                        )
+                    }
                 }
             }
-        } else {
+        } else if (listDocs.isNotEmpty()) {
             adaptiveGroupedItems(
-                items = mergedDocs,
+                items = listDocs,
                 config = config,
                 key = { _, doc -> doc.id }
             ) { doc, _ ->
                 DocumentRowContent(
                     item = doc,
                     onClick = { onOpenDocument(doc) },
+                    onMoreClick = { quickActionDoc = doc },
                     onToggleFavorite = {
                         scope.launch { container.fileRepository.toggleFavorite(doc) }
                     }
                 )
             }
         }
+    }
+
+    quickActionDoc?.let { doc ->
+        val latestDoc = recents.firstOrNull { it.id == doc.id } ?: doc
+        DocumentQuickActionsDialog(
+            document = latestDoc,
+            isInRecents = latestDoc.id in recentIds,
+            container = container,
+            onDismiss = { quickActionDoc = null },
+            onOpen = {
+                quickActionDoc = null
+                onOpenDocument(latestDoc)
+            },
+            onToggleFavorite = {
+                scope.launch { container.fileRepository.toggleFavorite(latestDoc) }
+            },
+            onOpenPdfTool = { tool ->
+                quickActionDoc = null
+                onOpenPdfTool(tool)
+            },
+            onOpenConverter = {
+                quickActionDoc = null
+                onOpenConverter()
+            },
+            onShowInfo = {
+                quickActionDoc = null
+                fileInfoDoc = latestDoc
+            },
+            onRemoveRecent = {
+                quickActionDoc = null
+                scope.launch {
+                    container.fileRepository.removeRecent(latestDoc.id)
+                    onShowMessage(loc(isEn, "Убрано из недавних", "Removed from recents"))
+                }
+            },
+            onShowMessage = onShowMessage
+        )
+    }
+
+    fileInfoDoc?.let { infoDoc ->
+        ViewerFileInfoDialog(
+            document = infoDoc,
+            workingFileSizeBytes = infoDoc.sizeBytes,
+            pageSummary = if (infoDoc.totalPages > 0) {
+                loc(isEn, "${infoDoc.totalPages} стр.", "${infoDoc.totalPages} pages")
+            } else null,
+            isEncrypted = false,
+            themeConfig = config,
+            onDismiss = { fileInfoDoc = null }
+        )
     }
 
     if (showSortDialog) {
@@ -630,6 +870,10 @@ private const val UNGROUPED_FOLDER_FILTER = "__ungrouped__"
 fun FavoritesTabScreen(
     container: AppContainer,
     onOpenDocument: (DocumentItem) -> Unit,
+    onGoToFiles: () -> Unit = {},
+    onOpenPdfTool: (PdfToolkitTool) -> Unit = {},
+    onOpenConverter: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     topExtraPadding: Dp = 0.dp,
     bottomExtraPadding: Dp = 112.dp
 ) {
@@ -646,6 +890,8 @@ fun FavoritesTabScreen(
     var renamingFolder by remember { mutableStateOf<FavoriteFolder?>(null) }
     var deletingFolder by remember { mutableStateOf<FavoriteFolder?>(null) }
     var movingDoc by remember { mutableStateOf<DocumentItem?>(null) }
+    var quickActionDoc by remember { mutableStateOf<DocumentItem?>(null) }
+    var fileInfoDoc by remember { mutableStateOf<DocumentItem?>(null) }
 
     // If selected folder was deleted, reset filter cleanly
     LaunchedEffect(favoriteFolders, selectedFolderFilter) {
@@ -683,27 +929,31 @@ fun FavoritesTabScreen(
         item(key = "fav_header") {
             ScreenTitleHeader(
                 title = loc("Избранное", "Favorites"),
-                subtitle = if (favorites.isEmpty()) null else loc(isEn, "Файлов: ${favorites.size}", "${favorites.size} files"),
+                subtitle = if (favorites.isEmpty()) null else formatFilesCount(favorites.size, isEn),
                 trailing = {
                     SurfaceGlassContainer(
                         shape = chipShape,
                         lightweight = true,
-                        modifier = Modifier.clickable { showCreateFolderDialog = true }
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 44.dp)
+                            .clickable(role = Role.Button) { showCreateFolderDialog = true }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 44.dp)
+                                .padding(horizontal = 13.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 Icons.Rounded.CreateNewFolder,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(17.dp)
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 text = loc("Папка", "Folder"),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -795,24 +1045,24 @@ fun FavoritesTabScreen(
                         Row {
                             IconButton(
                                 onClick = { renamingFolder = activeFolderObj },
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     Icons.Rounded.Edit,
                                     contentDescription = loc("Переименовать", "Rename"),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { deletingFolder = activeFolderObj },
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     Icons.Rounded.DeleteOutline,
                                     contentDescription = loc("Удалить папку", "Delete folder"),
                                     tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -824,23 +1074,30 @@ fun FavoritesTabScreen(
 
         if (filteredFavorites.isEmpty()) {
             item(key = "fav_empty") {
-                AdaptiveSectionCard {
-                    Text(
-                        text = if (favorites.isEmpty()) {
-                            loc(
-                                isEn,
-                                "Добавьте важные документы звёздочкой, чтобы они были под рукой.",
-                                "Star important documents to keep them close at hand."
-                            )
-                        } else {
-                            loc(
-                                isEn,
-                                "В этой папке пока нет файлов.",
-                                "No files in this folder yet."
-                            )
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                if (favorites.isEmpty()) {
+                    EmptyStateCard(
+                        icon = Icons.Rounded.StarOutline,
+                        iconTint = Color(0xFFF59E0B),
+                        title = loc("Важное — всегда под рукой", "Keep important files close"),
+                        body = loc(
+                            isEn,
+                            "Отмечайте звёздочкой учебники, договоры и рабочие файлы, чтобы открывать их за секунду.",
+                            "Star textbooks, contracts, and everyday documents to reach them in a single tap."
+                        ),
+                        primaryLabel = loc("Перейти к файлам", "Browse documents"),
+                        onPrimaryClick = onGoToFiles
+                    )
+                } else {
+                    EmptyStateCard(
+                        icon = Icons.Rounded.FolderOpen,
+                        title = loc("В этой папке пока пусто", "This folder is empty"),
+                        body = loc(
+                            isEn,
+                            "Нажмите на иконку папки на любом избранном файле, чтобы перенести его сюда.",
+                            "Tap the folder icon on any starred file to move it here."
+                        ),
+                        primaryLabel = loc("Все избранные", "Show all favorites"),
+                        onPrimaryClick = { selectedFolderFilter = null }
                     )
                 }
             }
@@ -855,12 +1112,67 @@ fun FavoritesTabScreen(
                     folderBadge = if (selectedFolderFilter == null) doc.favoriteFolderId?.let { folderNameById[it] } else null,
                     onClick = { onOpenDocument(doc) },
                     onMoveToFolder = { movingDoc = doc },
+                    onMoreClick = { quickActionDoc = doc },
                     onToggleFavorite = {
                         scope.launch { container.fileRepository.toggleFavorite(doc) }
                     }
                 )
             }
         }
+    }
+
+    quickActionDoc?.let { doc ->
+        val latestDoc = recents.firstOrNull { it.id == doc.id } ?: doc
+        DocumentQuickActionsDialog(
+            document = latestDoc,
+            isInRecents = true,
+            container = container,
+            onDismiss = { quickActionDoc = null },
+            onOpen = {
+                quickActionDoc = null
+                onOpenDocument(latestDoc)
+            },
+            onToggleFavorite = {
+                scope.launch { container.fileRepository.toggleFavorite(latestDoc) }
+            },
+            onMoveToFolder = {
+                quickActionDoc = null
+                movingDoc = latestDoc
+            },
+            onOpenPdfTool = { tool ->
+                quickActionDoc = null
+                onOpenPdfTool(tool)
+            },
+            onOpenConverter = {
+                quickActionDoc = null
+                onOpenConverter()
+            },
+            onShowInfo = {
+                quickActionDoc = null
+                fileInfoDoc = latestDoc
+            },
+            onRemoveRecent = {
+                quickActionDoc = null
+                scope.launch {
+                    container.fileRepository.removeRecent(latestDoc.id)
+                    onShowMessage(loc(isEn, "Убрано из недавних", "Removed from recents"))
+                }
+            },
+            onShowMessage = onShowMessage
+        )
+    }
+
+    fileInfoDoc?.let { infoDoc ->
+        ViewerFileInfoDialog(
+            document = infoDoc,
+            workingFileSizeBytes = infoDoc.sizeBytes,
+            pageSummary = if (infoDoc.totalPages > 0) {
+                loc(isEn, "${infoDoc.totalPages} стр.", "${infoDoc.totalPages} pages")
+            } else null,
+            isEncrypted = false,
+            themeConfig = config,
+            onDismiss = { fileInfoDoc = null }
+        )
     }
 
     // Create Folder Dialog
@@ -1151,6 +1463,14 @@ private fun FolderNameDialog(
     }
 }
 
+private enum class ConverterFilter(val labelRu: String, val labelEn: String) {
+    ALL("Все", "All"),
+    PDF_AND_IMAGES("PDF и фото", "PDF & Images"),
+    OFFICE("Офис и текст", "Office & Text");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
+}
+
 @Composable
 fun ConverterTabScreen(
     container: AppContainer,
@@ -1168,6 +1488,7 @@ fun ConverterTabScreen(
     val scanned by container.fileRepository.scannedFiles.collectAsState()
 
     var lokInstalled by remember { mutableStateOf<Boolean?>(null) }
+    var converterFilter by rememberSaveable { mutableStateOf(ConverterFilter.ALL) }
     var activePresetId by rememberSaveable { mutableStateOf<String?>(null) }
     var activePdfToolId by rememberSaveable { mutableStateOf<String?>(null) }
     val activePreset = remember(activePresetId) {
@@ -1421,49 +1742,215 @@ fun ConverterTabScreen(
                 }
             }
 
-            // Images & PDF Toolkit (Images -> PDF, PDF -> Images, Merge PDF, Split PDF)
-            item(key = "conv_group_pdf_toolkit") {
-                Text(
-                    text = loc("Изображения и PDF", "Images & PDF"),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-            val toolkitRows = PdfToolkitTool.entries.chunked(2)
-            items(toolkitRows.size, key = { idx -> "conv_toolkit_row_$idx" }) { rowIdx ->
-                val pair = toolkitRows[rowIdx]
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    pair.forEach { toolItem ->
-                        PdfToolkitPresetCard(
-                            tool = toolItem,
-                            cornerRadius = cardCorner,
-                            onClick = { activePdfToolId = toolItem.id },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (pair.size == 1) {
-                        Spacer(Modifier.weight(1f))
+            // Category filter chips to tame the 14+ conversion tools
+            item(key = "conv_filter_chips") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(ConverterFilter.entries, key = { it.name }) { filter ->
+                        val selected = converterFilter == filter
+                        val morphShape = RoundedCornerShape(adaptiveMorphingChipCornerDp(config, selected))
+                        if (selected) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(morphShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .clickable { converterFilter = filter }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = filter.label(isEn),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        } else {
+                            SurfaceGlassContainer(
+                                shape = morphShape,
+                                lightweight = true,
+                                modifier = Modifier.clickable { converterFilter = filter }
+                            ) {
+                                Text(
+                                    text = filter.label(isEn),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            ConversionGroup.entries.forEach { group ->
-                val groupPresets = ConversionMatrix.presets.filter { it.group == group }
-                item(key = "conv_group_${group.name}") {
+            val openPreset: (ConversionPreset) -> Unit = { itemPreset ->
+                conversionJob?.cancel()
+                conversionJob = null
+                activePresetId = itemPreset.id
+                searchQuery = ""
+                conversionError = null
+                savedMessage = null
+                setConvertedResult(null)
+            }
+
+            if (converterFilter == ConverterFilter.ALL) {
+                // Featured Quick Actions (top 4 everyday workflows)
+                val wordToPdf = ConversionMatrix.presets.firstOrNull { it.id == "word_to_pdf" }
+                val pdfToDocx = ConversionMatrix.presets.firstOrNull { it.id == "pdf_to_docx" }
+                val featuredPresetIds = setOf("word_to_pdf", "pdf_to_docx")
+
+                item(key = "conv_quick_actions_hdr") {
                     Text(
-                        text = group.title(isEn),
+                        text = loc("Частые задачи", "Quick actions"),
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
-                val rows = groupPresets.chunked(2)
-                items(rows.size, key = { idx -> "conv_row_${group.name}_$idx" }) { rowIdx ->
-                    val pair = rows[rowIdx]
+                item(key = "conv_quick_row_0") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        PdfToolkitPresetCard(
+                            tool = PdfToolkitTool.IMAGES_TO_PDF,
+                            cornerRadius = cardCorner,
+                            onClick = { activePdfToolId = PdfToolkitTool.IMAGES_TO_PDF.id },
+                            modifier = Modifier.weight(1f)
+                        )
+                        PdfToolkitPresetCard(
+                            tool = PdfToolkitTool.MERGE_PDF,
+                            cornerRadius = cardCorner,
+                            onClick = { activePdfToolId = PdfToolkitTool.MERGE_PDF.id },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                if (wordToPdf != null && pdfToDocx != null) {
+                    item(key = "conv_quick_row_1") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            ConversionPresetCard(
+                                preset = wordToPdf,
+                                enabled = lokInstalled != false,
+                                cornerRadius = cardCorner,
+                                onClick = { openPreset(wordToPdf) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            ConversionPresetCard(
+                                preset = pdfToDocx,
+                                enabled = true,
+                                cornerRadius = cardCorner,
+                                onClick = { openPreset(pdfToDocx) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                // Remaining PDF Tools
+                val restPdfTools = listOf(PdfToolkitTool.PDF_TO_IMAGES, PdfToolkitTool.SPLIT_PDF)
+                item(key = "conv_group_pdf_more") {
+                    Text(
+                        text = loc("Инструменты PDF", "PDF tools"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+                item(key = "conv_toolkit_rest_row") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        restPdfTools.forEach { toolItem ->
+                            PdfToolkitPresetCard(
+                                tool = toolItem,
+                                cornerRadius = cardCorner,
+                                onClick = { activePdfToolId = toolItem.id },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                ConversionGroup.entries.forEach { group ->
+                    val groupPresets = ConversionMatrix.presets.filter { it.group == group && it.id !in featuredPresetIds }
+                    if (groupPresets.isNotEmpty()) {
+                        item(key = "conv_group_${group.name}") {
+                            Text(
+                                text = group.title(isEn),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+                        val rows = groupPresets.chunked(2)
+                        items(rows.size, key = { idx -> "conv_row_${group.name}_$idx" }) { rowIdx ->
+                            val pair = rows[rowIdx]
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                pair.forEach { itemPreset ->
+                                    ConversionPresetCard(
+                                        preset = itemPreset,
+                                        enabled = lokInstalled != false || itemPreset.id == "pdf_to_docx",
+                                        cornerRadius = cardCorner,
+                                        onClick = { openPreset(itemPreset) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (converterFilter == ConverterFilter.PDF_AND_IMAGES) {
+                item(key = "conv_group_pdf_toolkit") {
+                    Text(
+                        text = loc("Изображения и PDF", "Images & PDF"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                val toolkitRows = PdfToolkitTool.entries.chunked(2)
+                items(toolkitRows.size, key = { idx -> "conv_toolkit_row_$idx" }) { rowIdx ->
+                    val pair = toolkitRows[rowIdx]
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { toolItem ->
+                            PdfToolkitPresetCard(
+                                tool = toolItem,
+                                cornerRadius = cardCorner,
+                                onClick = { activePdfToolId = toolItem.id },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                val pdfPresets = ConversionMatrix.presets.filter {
+                    it.targetFormat == DocumentFormat.PDF || DocumentFormat.PDF in it.sourceFormats
+                }
+                item(key = "conv_group_pdf_conv") {
+                    Text(
+                        text = loc("Конвертация PDF", "PDF conversion"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+                val pdfRows = pdfPresets.chunked(2)
+                items(pdfRows.size, key = { idx -> "conv_pdf_row_$idx" }) { rowIdx ->
+                    val pair = pdfRows[rowIdx]
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1473,20 +1960,41 @@ fun ConverterTabScreen(
                                 preset = itemPreset,
                                 enabled = lokInstalled != false || itemPreset.id == "pdf_to_docx",
                                 cornerRadius = cardCorner,
-                                onClick = {
-                                    conversionJob?.cancel()
-                                    conversionJob = null
-                                    activePresetId = itemPreset.id
-                                    searchQuery = ""
-                                    conversionError = null
-                                    savedMessage = null
-                                    setConvertedResult(null)
-                                },
+                                onClick = { openPreset(itemPreset) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        if (pair.size == 1) {
-                            Spacer(Modifier.weight(1f))
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            } else {
+                ConversionGroup.entries.forEach { group ->
+                    val groupPresets = ConversionMatrix.presets.filter { it.group == group }
+                    item(key = "conv_office_group_${group.name}") {
+                        Text(
+                            text = group.title(isEn),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    val rows = groupPresets.chunked(2)
+                    items(rows.size, key = { idx -> "conv_office_row_${group.name}_$idx" }) { rowIdx ->
+                        val pair = rows[rowIdx]
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            pair.forEach { itemPreset ->
+                                ConversionPresetCard(
+                                    preset = itemPreset,
+                                    enabled = lokInstalled != false || itemPreset.id == "pdf_to_docx",
+                                    cornerRadius = cardCorner,
+                                    onClick = { openPreset(itemPreset) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -1503,8 +2011,9 @@ fun ConverterTabScreen(
                         shape = RoundedCornerShape(chipCorner),
                         lightweight = true,
                         modifier = Modifier
-                            .size(42.dp)
-                            .clickable {
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .size(48.dp)
+                            .clickable(role = Role.Button) {
                                 conversionJob?.cancel()
                                 conversionJob = null
                                 isConverting = false
@@ -1583,11 +2092,35 @@ fun ConverterTabScreen(
                             }
                         }
                         conversionError?.let { err ->
-                            Text(
-                                text = err,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            conversionError = null
+                                            val mimes = preset.sourceFormats.map { it.mimeType }.distinct().toTypedArray()
+                                            pickForPresetLauncher.launch(if (mimes.isNotEmpty()) mimes else arrayOf("*/*"))
+                                        },
+                                        shape = RoundedCornerShape(chipCorner),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(loc("Другой файл", "Pick another"), fontSize = 13.sp)
+                                    }
+                                    TextButton(
+                                        onClick = { conversionError = null },
+                                        modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                                    ) {
+                                        Text(loc("Скрыть", "Dismiss"))
+                                    }
+                                }
+                            }
                         }
                         convertedResult?.let { (file, fmt) ->
                             Column(
@@ -1701,13 +2234,20 @@ fun ConverterTabScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            val convFontManager = LocalCustomFontManager.current
+                            val convFontVersion = convFontManager?.fontLoadVersion?.collectAsState()?.value ?: 0
+                            val convAppFont = remember(config.appFont, config.appCustomFontFile, convFontManager, convFontVersion) {
+                                convFontManager?.resolve(config.appFont, config.appCustomFontFile)
+                                    ?: config.appFont.toFontFamily()
+                            }
                             BasicTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
                                 singleLine = true,
                                 textStyle = TextStyle(
+                                    fontFamily = convAppFont,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 15.sp
+                                    fontSize = (15f * config.appFontScale).sp
                                 ),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 modifier = Modifier.fillMaxWidth()
@@ -1716,13 +2256,13 @@ fun ConverterTabScreen(
                         if (searchQuery.isNotEmpty()) {
                             IconButton(
                                 onClick = { searchQuery = "" },
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                             ) {
                                 Icon(
                                     Icons.Rounded.Close,
-                                    contentDescription = loc("Очистить", "Clear"),
+                                    contentDescription = loc("Очистить поиск", "Clear search"),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -1751,7 +2291,7 @@ fun ConverterTabScreen(
             if (compatibleFiles.isNotEmpty()) {
                 item(key = "conv_files_header") {
                     Text(
-                        text = loc(isEn, "Файлы (${compatibleFiles.size})", "Files (${compatibleFiles.size})"),
+                        text = formatFilesCount(compatibleFiles.size, isEn),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 2.dp)
@@ -1897,37 +2437,397 @@ private fun ConversionPresetCard(
                 overflow = TextOverflow.Ellipsis
             )
 
+            val subtitleText = when {
+                !preset.isLossy -> preset.acceptedSubtitle
+                preset.id == "pdf_to_docx" -> loc(isEn, "Базовая вёрстка", "Basic layout")
+                preset.id == "excel_to_csv" -> loc(isEn, "Только данные таблиц", "Table data only")
+                preset.id == "doc_to_txt" -> loc(isEn, "Только текст", "Plain text only")
+                else -> loc(isEn, "Базовая вёрстка", "Basic layout")
+            }
             Text(
-                text = if (preset.isLossy) "${preset.acceptedSubtitle} *" else preset.acceptedSubtitle,
+                text = subtitleText,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ContinueReadingCard(
+    item: DocumentItem,
+    onClick: () -> Unit,
+    onMoreClick: () -> Unit
+) {
+    val config = LocalThemeConfig.current
+    val isEn = LocalIsEnglish.current
+    val haptic = LocalHapticFeedback.current
+    val badgeColor = formatBadgeColor(item.format)
+    val badgeShape = adaptiveBadgeShape(config)
+    val cardCorner = adaptiveCornerDp(config)
+
+    val subtitle = remember(item.sizeBytes, item.totalPages, item.lastPage, item.originLabel, isEn) {
+        buildList {
+            if (item.totalPages > 0) {
+                add(loc(isEn, "Стр. ${item.lastPage + 1} из ${item.totalPages}", "Page ${item.lastPage + 1} of ${item.totalPages}"))
+            }
+            if (item.sizeBytes > 0) add(formatSize(item.sizeBytes, isEn))
+            if (item.totalPages <= 0 && item.originLabel.isNotBlank()) add(item.originLabel)
+        }.joinToString(" • ")
+    }
+    val progress = remember(item.lastPage, item.totalPages) {
+        if (item.totalPages > 1) {
+            ((item.lastPage + 1).toFloat() / item.totalPages.toFloat()).coerceIn(0.04f, 1f)
+        } else null
+    }
+
+    SurfaceGlassContainer(
+        shape = RoundedCornerShape(cardCorner),
+        lightweight = false,
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    if (config.lensHaptics) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    onMoreClick()
+                }
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(badgeShape)
+                        .background(badgeColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = item.badgeLabel(),
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoStories,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = loc("Продолжить чтение", "Continue reading"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        text = item.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(onClick = onMoreClick) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = loc("Действия с файлом", "File actions"),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            if (progress != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 8.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocumentQuickActionsDialog(
+    document: DocumentItem,
+    isInRecents: Boolean,
+    container: AppContainer,
+    onDismiss: () -> Unit,
+    onOpen: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onMoveToFolder: (() -> Unit)? = null,
+    onOpenPdfTool: (PdfToolkitTool) -> Unit,
+    onOpenConverter: () -> Unit,
+    onShowInfo: () -> Unit,
+    onRemoveRecent: () -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val config = LocalThemeConfig.current
+    val isEn = LocalIsEnglish.current
+    val scope = rememberCoroutineScope()
+    val chipRadius = adaptiveChipCornerDp(config).coerceIn(10.dp, 16.dp)
+    var isSharing by remember { mutableStateOf(false) }
+
+    val subtitle = remember(document.sizeBytes, document.totalPages, document.originLabel, isEn) {
+        buildList {
+            add(document.badgeLabel())
+            if (document.sizeBytes > 0L) add(formatSize(document.sizeBytes, isEn))
+            if (document.totalPages > 0) add(loc(isEn, "${document.totalPages} стр.", "${document.totalPages} pages"))
+            if (document.originLabel.isNotBlank()) add(document.originLabel)
+        }.joinToString(" • ")
+    }
+
+    AdaptiveDialog(
+        title = document.displayName,
+        subtitle = subtitle,
+        icon = Icons.Rounded.Description,
+        onDismissRequest = onDismiss,
+        actions = {
+            TextButton(onClick = onDismiss) {
+                Text(loc("Закрыть", "Close"))
+            }
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            QuickActionRow(
+                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                label = loc("Открыть", "Open"),
+                corner = chipRadius,
+                onClick = onOpen
+            )
+            QuickActionRow(
+                icon = Icons.Rounded.Share,
+                label = if (isSharing) loc("Подготовка файла…", "Preparing file…") else loc("Поделиться", "Share"),
+                corner = chipRadius,
+                enabled = !isSharing,
+                onClick = {
+                    isSharing = true
+                    scope.launch {
+                        var tempHash: String? = null
+                        try {
+                            suspendRunCatching {
+                                val ws = container.workspaceManager.openEphemeralWorkspace(document)
+                                tempHash = ws.docHash
+                                DocumentPrintHelper.shareWorkingFile(context, document, ws.workingFile)
+                            }.onFailure { err ->
+                                onShowMessage(err.localizedMessage ?: loc(isEn, "Не удалось поделиться файлом", "Failed to share file"))
+                            }
+                        } finally {
+                            tempHash?.let { hash ->
+                                container.applicationScope.launch {
+                                    container.workspaceManager.cleanWorkspace(hash)
+                                }
+                            }
+                            isSharing = false
+                            onDismiss()
+                        }
+                    }
+                }
+            )
+            QuickActionRow(
+                icon = if (document.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                label = if (document.isFavorite) {
+                    loc("Убрать из избранного", "Remove from favorites")
+                } else {
+                    loc("Добавить в избранное", "Add to favorites")
+                },
+                iconTint = if (document.isFavorite) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface,
+                corner = chipRadius,
+                onClick = {
+                    onToggleFavorite()
+                    onDismiss()
+                }
+            )
+            if (onMoveToFolder != null) {
+                QuickActionRow(
+                    icon = Icons.AutoMirrored.Rounded.DriveFileMove,
+                    label = loc("Перенести в папку", "Move to folder"),
+                    corner = chipRadius,
+                    onClick = onMoveToFolder
+                )
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+
+            if (document.format == DocumentFormat.PDF) {
+                QuickActionRow(
+                    icon = Icons.Rounded.Image,
+                    label = PdfToolkitTool.PDF_TO_IMAGES.title(isEn),
+                    corner = chipRadius,
+                    onClick = { onOpenPdfTool(PdfToolkitTool.PDF_TO_IMAGES) }
+                )
+                QuickActionRow(
+                    icon = Icons.AutoMirrored.Rounded.MergeType,
+                    label = PdfToolkitTool.MERGE_PDF.title(isEn),
+                    corner = chipRadius,
+                    onClick = { onOpenPdfTool(PdfToolkitTool.MERGE_PDF) }
+                )
+            } else if (document.format.isOffice) {
+                QuickActionRow(
+                    icon = Icons.Rounded.SwapHoriz,
+                    label = loc("Конвертировать", "Convert"),
+                    corner = chipRadius,
+                    onClick = onOpenConverter
+                )
+            }
+
+            QuickActionRow(
+                icon = Icons.Rounded.Info,
+                label = loc("Свойства файла", "File info"),
+                corner = chipRadius,
+                onClick = onShowInfo
+            )
+
+            if (isInRecents) {
+                QuickActionRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = loc("Убрать из недавних", "Remove from recents"),
+                    contentColor = MaterialTheme.colorScheme.error,
+                    iconTint = MaterialTheme.colorScheme.error,
+                    backgroundColor = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
+                    corner = chipRadius,
+                    onClick = onRemoveRecent
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionRow(
+    icon: ImageVector,
+    label: String,
+    corner: Dp,
+    enabled: Boolean = true,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    iconTint: Color = contentColor.copy(alpha = 0.88f),
+    backgroundColor: Color = Color.Transparent,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(corner))
+            .background(backgroundColor)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun DocumentRowContent(
     item: DocumentItem,
     folderBadge: String? = null,
     onClick: () -> Unit,
     onMoveToFolder: (() -> Unit)? = null,
+    onMoreClick: (() -> Unit)? = null,
     onToggleFavorite: () -> Unit
 ) {
     val config = LocalThemeConfig.current
     val isEn = LocalIsEnglish.current
+    val haptic = LocalHapticFeedback.current
+    val animScope = rememberCoroutineScope()
+    val starScale = remember { Animatable(1f) }
     val badgeColor = formatBadgeColor(item.format)
     val badgeShape = adaptiveBadgeShape(config)
     val badgeSize = config.fileBadgeSizeDp.coerceIn(30, 58)
     val badgeFontSp = (badgeSize * 0.24f).coerceIn(8.5f, 13.5f).sp
 
+    val rowClickMod = if (onMoreClick != null) {
+        Modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = {
+                if (config.lensHaptics) {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+                onMoreClick()
+            }
+        )
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = config.uiDensity.rowVerticalDp.dp),
+            .then(rowClickMod)
+            .padding(
+                start = 14.dp,
+                end = if (onMoreClick != null) 4.dp else 10.dp,
+                top = config.uiDensity.rowVerticalDp.dp,
+                bottom = config.uiDensity.rowVerticalDp.dp
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -1984,14 +2884,63 @@ internal fun DocumentRowContent(
                 )
             }
         }
-        IconButton(onClick = onToggleFavorite) {
+        IconButton(
+            onClick = {
+                if (config.lensHaptics) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                if (config.microAnimations) {
+                    animScope.launch {
+                        starScale.snapTo(1f)
+                        starScale.animateTo(1.28f, tween(90))
+                        starScale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 650f))
+                    }
+                }
+                onToggleFavorite()
+            },
+            modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
+        ) {
             Icon(
                 imageVector = if (item.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                contentDescription = null,
-                tint = if (item.isFavorite) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant
+                contentDescription = if (item.isFavorite) {
+                    loc("Убрать из избранного", "Remove from favorites")
+                } else {
+                    loc("Добавить в избранное", "Add to favorites")
+                },
+                tint = if (item.isFavorite) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = starScale.value
+                    scaleY = starScale.value
+                }
             )
         }
+        if (onMoreClick != null) {
+            IconButton(
+                onClick = onMoreClick,
+                modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = loc("Действия с файлом", "File actions"),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
     }
+}
+
+internal fun formatFilesCount(count: Int, en: Boolean = AppLocaleState.isEnglish): String {
+    if (en) return if (count == 1) "1 file" else "$count files"
+    val mod100 = count % 100
+    val mod10 = count % 10
+    val word = when {
+        mod100 in 11..14 -> "файлов"
+        mod10 == 1 -> "файл"
+        mod10 in 2..4 -> "файла"
+        else -> "файлов"
+    }
+    return "$count $word"
 }
 
 internal fun formatBadgeColor(format: DocumentFormat): Color = when (format.category) {
@@ -2009,7 +2958,7 @@ internal fun formatSize(bytes: Long, en: Boolean = AppLocaleState.isEnglish): St
     else -> "$bytes ${if (en) "B" else "Б"}"
 }
 
-fun buildAllFilesAccessIntent(packageName: String): Intent =
+internal fun buildAllFilesAccessIntent(packageName: String): Intent =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         Intent(
             Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
@@ -2018,3 +2967,76 @@ fun buildAllFilesAccessIntent(packageName: String): Intent =
     } else {
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
     }
+
+@Composable
+internal fun EmptyStateCard(
+    icon: ImageVector,
+    title: String,
+    body: String,
+    primaryLabel: String,
+    onPrimaryClick: () -> Unit,
+    secondaryLabel: String? = null,
+    onSecondaryClick: (() -> Unit)? = null,
+    iconTint: Color = MaterialTheme.colorScheme.primary
+) {
+    val config = LocalThemeConfig.current
+    val chipShape = RoundedCornerShape(adaptiveChipCornerDp(config))
+    AdaptiveSectionCard {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(iconTint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(2.dp))
+            Button(
+                onClick = onPrimaryClick,
+                shape = chipShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(primaryLabel, fontWeight = FontWeight.SemiBold)
+            }
+            if (!secondaryLabel.isNullOrBlank() && onSecondaryClick != null) {
+                FilledTonalButton(
+                    onClick = onSecondaryClick,
+                    shape = chipShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(secondaryLabel, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}

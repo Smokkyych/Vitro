@@ -11,12 +11,16 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,15 +101,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -211,7 +219,6 @@ fun ViewerScreen(
 
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val viewerBackdrop = rememberGlassBackdrop()
     val viewerModalHost = remember { AdaptiveModalHostState() }
     val officeRenderMutex = remember(document.id) { Mutex() }
     val pdfEditMutex = remember(document.id) { Mutex() }
@@ -604,9 +611,25 @@ fun ViewerScreen(
                 }
             }
         }.onFailure { err ->
-            if (err is SecurityException || err.message?.contains("Permission Denial", ignoreCase = true) == true) {
+            val rawMsg = err.message.orEmpty()
+            val isMissingProviderOrFile = err is java.io.FileNotFoundException ||
+                rawMsg.contains("No content provider", ignoreCase = true) ||
+                rawMsg.contains("No such file", ignoreCase = true) ||
+                rawMsg.contains("ENOENT", ignoreCase = true)
+            if (err is SecurityException || rawMsg.contains("Permission Denial", ignoreCase = true)) {
                 isPermissionDenied = true
-                loadError = loc(isEn, "Доступ к этому файлу истёк.", "Access to this file has expired.")
+                loadError = loc(
+                    isEn,
+                    "Доступ к этому файлу истёк. Выберите его заново или уберите из списка недавних.",
+                    "Access to this file has expired. Select it again or remove it from recents."
+                )
+            } else if (isMissingProviderOrFile) {
+                isPermissionDenied = true
+                loadError = loc(
+                    isEn,
+                    "Файл был перемещён, удалён или временная ссылка из другого приложения устарела.",
+                    "This file was moved, deleted, or its temporary link from another app expired."
+                )
             } else {
                 loadError = err.localizedMessage ?: loc(isEn, "Не удалось открыть файл", "Failed to open file")
             }
@@ -994,13 +1017,28 @@ fun ViewerScreen(
         }
     }
 
+    val haptic = LocalHapticFeedback.current
+    var pageModeToast by remember { mutableStateOf<PageReadingMode?>(null) }
+    var pageModeToastSeq by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pageModeToastSeq) {
+        if (pageModeToastSeq > 0) {
+            delay(1300L)
+            pageModeToast = null
+        }
+    }
+
     val cyclePageMode: () -> Unit = {
         val next = when (themeConfig.pageMode) {
             PageReadingMode.ORIGINAL -> PageReadingMode.SMART_DARK
             PageReadingMode.SMART_DARK -> PageReadingMode.SEPIA
             PageReadingMode.SEPIA -> PageReadingMode.ORIGINAL
         }
+        if (themeConfig.lensHaptics) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
         container.themeRepository.update { it.copy(pageMode = next) }
+        pageModeToast = next
+        pageModeToastSeq++
     }
 
     val isDarkPage = themeConfig.pageMode == PageReadingMode.SMART_DARK
@@ -1016,11 +1054,13 @@ fun ViewerScreen(
         (220f / themeConfig.animationSpeed.coerceIn(0.5f, 2.0f)).toInt().coerceIn(70, 480)
     }
 
-    val anyGlassOverlayVisible = hudVisible || isEditing || pdfSearchVisible || textSearchVisible || showDraftBanner || fileMenuVisible || fileMenuMounted || viewerModalHost.isShowing
+    val anyGlassOverlayVisible = hudVisible || isEditing || pdfSearchVisible || textSearchVisible || showDraftBanner || fileMenuVisible || fileMenuMounted || viewerModalHost.isShowing || pageModeToast != null
     val needsBackdrop = themeConfig.style.usesLiveBackdrop && anyGlassOverlayVisible
+    // Allocate LayerBackdrop strictly for styles that use live GPU refraction (zero overhead in M3 / AMOLED / Classic)
+    val viewerBackdrop = if (needsBackdrop) rememberGlassBackdrop() else null
     val navInsetBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     CompositionLocalProvider(
-        LocalGlassBackdrop provides if (needsBackdrop) viewerBackdrop else null,
+        LocalGlassBackdrop provides viewerBackdrop,
         LocalModalHost provides viewerModalHost
     ) {
         Box(
@@ -1031,7 +1071,7 @@ fun ViewerScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (needsBackdrop) {
+                        if (viewerBackdrop != null) {
                             Modifier.glassRoot(
                                 backdrop = viewerBackdrop,
                                 invalidationTick = {
@@ -1129,6 +1169,13 @@ fun ViewerScreen(
                                                 Spacer(Modifier.width(8.dp))
                                                 Text(loc("Убрать из недавних", "Remove from recents"))
                                             }
+                                        } else {
+                                            Button(
+                                                onClick = onClose,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(loc("Закрыть", "Close"))
+                                            }
                                         }
                                     }
                                 }
@@ -1138,18 +1185,40 @@ fun ViewerScreen(
                         workspace == null ||
                             (document.format == DocumentFormat.PDF && pdfSession == null && !pdfPasswordRequired) ||
                             (document.format.isOffice && lokAvailable != false && officeDocInfo == null && !officePasswordRequired) -> {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            val loaderFg = if (isDarkPage) Color.White else Color(0xFF111827)
+                            val loadingStatus = when {
+                                document.format == DocumentFormat.PDF -> loc("Открытие PDF…", "Opening PDF…")
+                                document.format.isOffice -> loc("Загрузка документа…", "Loading document…")
+                                else -> loc("Открытие файла…", "Opening file…")
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     AdaptiveLoadingIndicator(size = 44.dp, strokeWidth = 3.dp)
+                                    Text(
+                                        text = document.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = loaderFg.copy(alpha = 0.90f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        text = loadingStatus,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = loaderFg.copy(alpha = 0.65f),
+                                        textAlign = TextAlign.Center
+                                    )
                                     if (document.format.isOffice) {
-                                        Text(
-                                            text = loc("Загрузка документа...", "Loading document..."),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (isDarkPage) Color.White.copy(alpha = 0.7f) else Color.Black.copy(alpha = 0.65f)
-                                        )
+                                        Spacer(Modifier.height(2.dp))
                                         AdaptiveLinearProgressIndicator(
                                             modifier = Modifier.width(196.dp)
                                         )
@@ -1462,9 +1531,9 @@ fun ViewerScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 7.dp, vertical = 6.dp),
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         ViewerActionIconButton(
                             icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -1894,10 +1963,10 @@ fun ViewerScreen(
                                                 }
                                             },
                                             shape = RoundedCornerShape(viewerChipCorner),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                                            modifier = Modifier.height(32.dp)
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                            modifier = Modifier.defaultMinSize(minWidth = 52.dp, minHeight = 44.dp)
                                         ) {
-                                            Text("A−", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("A−", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                         FilledTonalButton(
                                             onClick = {
@@ -1906,10 +1975,10 @@ fun ViewerScreen(
                                                 }
                                             },
                                             shape = RoundedCornerShape(viewerChipCorner),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                                            modifier = Modifier.height(32.dp)
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                            modifier = Modifier.defaultMinSize(minWidth = 52.dp, minHeight = 44.dp)
                                         ) {
-                                            Text("A+", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("A+", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -2122,18 +2191,85 @@ fun ViewerScreen(
                             UiStyle.AMOLED_MINIMAL -> fg.copy(alpha = 0.08f)
                             UiStyle.CLASSIC_LITE -> fg.copy(alpha = 0.06f)
                         }
+                        val oneHand = themeConfig.viewerOneHandMode
+                        val bottomBarHorizontalPad = if (oneHand) 6.dp else 8.dp
+                        val centerPageCounter: @Composable (compact: Boolean) -> Unit = { compact ->
+                            if (document.format == DocumentFormat.PDF && pdfSession != null) {
+                                val totalPdfPages = pdfSession!!.pageCount
+                                val safePdfPage = if (totalPdfPages > 0) currentPdfPage.coerceIn(0, totalPdfPages - 1) + 1 else 0
+                                val labelText = if (compact) {
+                                    "$safePdfPage/$totalPdfPages"
+                                } else if (isEn) {
+                                    "Page $safePdfPage / $totalPdfPages"
+                                } else {
+                                    "Стр. $safePdfPage / $totalPdfPages"
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                        .clip(pillShape)
+                                        .then(if (compact) Modifier.background(modePillBg) else Modifier)
+                                        .clickable(role = Role.Button) { pdfTocDialogVisible = true }
+                                        .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = labelText,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = fg.copy(alpha = 0.90f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else if (document.format.isOffice && officeDocInfo != null) {
+                                val info = officeDocInfo!!
+                                val isPresentation = info.type == LokDocumentType.PRESENTATION || info.type == LokDocumentType.DRAWING
+                                if (!isPresentation) {
+                                    val counterText = when (info.type) {
+                                        LokDocumentType.TEXT -> {
+                                            val total = info.pageRects.size.coerceAtLeast(1)
+                                            val cur = officeVisibleIndex.coerceIn(0, total - 1) + 1
+                                            if (compact) "$cur/$total"
+                                            else if (isEn) "Page $cur / $total" else "Стр. $cur / $total"
+                                        }
+                                        LokDocumentType.SPREADSHEET ->
+                                            info.partNames.getOrElse(officeActivePart) {
+                                                if (isEn) "Sheet ${officeActivePart + 1}" else "Лист ${officeActivePart + 1}"
+                                            }
+                                        else -> "${officeVisibleIndex.coerceAtLeast(0) + 1}"
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 40.dp)
+                                            .padding(horizontal = if (compact) 4.dp else 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = counterText,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = fg.copy(alpha = 0.86f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 7.dp)
+                                .padding(horizontal = bottomBarHorizontalPad, vertical = 4.dp)
                         ) {
                             // Left controls
                             Row(
                                 modifier = Modifier.align(Alignment.CenterStart),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(if (oneHand) 2.dp else 4.dp)
                             ) {
-                                if (themeConfig.viewerOneHandMode) {
+                                if (oneHand) {
                                     ViewerActionIconButton(
                                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
                                         contentDescription = loc("Назад", "Back"),
@@ -2141,6 +2277,7 @@ fun ViewerScreen(
                                         isDarkSurface = isDarkPage,
                                         fg = fg,
                                         buttonSize = 36.dp,
+                                        minTouchWidth = 40.dp,
                                         onClick = requestClose
                                     )
                                     ViewerActionIconButton(
@@ -2151,6 +2288,7 @@ fun ViewerScreen(
                                         fg = if (fileMenuVisible) MaterialTheme.colorScheme.onPrimary else fg,
                                         active = fileMenuVisible,
                                         buttonSize = 36.dp,
+                                        minTouchWidth = 40.dp,
                                         onClick = { fileMenuVisible = true }
                                     )
                                 }
@@ -2167,7 +2305,8 @@ fun ViewerScreen(
                                     config = themeConfig,
                                     isDarkSurface = isDarkPage,
                                     fg = if (isM3) accent else fg,
-                                    buttonSize = if (themeConfig.viewerOneHandMode) 36.dp else 40.dp,
+                                    buttonSize = if (oneHand) 36.dp else 40.dp,
+                                    minTouchWidth = if (oneHand) 40.dp else 48.dp,
                                     onClick = cyclePageMode
                                 )
 
@@ -2179,10 +2318,11 @@ fun ViewerScreen(
                                         isDarkSurface = isDarkPage,
                                         fg = if (typographySheetVisible) MaterialTheme.colorScheme.onPrimary else fg,
                                         active = typographySheetVisible,
-                                        buttonSize = if (themeConfig.viewerOneHandMode) 36.dp else 40.dp,
+                                        buttonSize = if (oneHand) 36.dp else 40.dp,
+                                        minTouchWidth = if (oneHand) 40.dp else 48.dp,
                                         onClick = { typographySheetVisible = !typographySheetVisible }
                                     )
-                                    if (themeConfig.viewerOneHandMode && workspace != null) {
+                                    if (oneHand && workspace != null) {
                                         ViewerActionIconButton(
                                             icon = Icons.Rounded.Search,
                                             contentDescription = loc("Поиск", "Search"),
@@ -2191,6 +2331,7 @@ fun ViewerScreen(
                                             fg = if (textSearchVisible) MaterialTheme.colorScheme.onPrimary else fg,
                                             active = textSearchVisible,
                                             buttonSize = 36.dp,
+                                            minTouchWidth = 40.dp,
                                             onClick = {
                                                 textSearchVisible = !textSearchVisible
                                                 if (!textSearchVisible) {
@@ -2203,7 +2344,7 @@ fun ViewerScreen(
                                     }
                                 }
 
-                                if (document.format == DocumentFormat.PDF && pdfSession != null && themeConfig.viewerOneHandMode) {
+                                if (document.format == DocumentFormat.PDF && pdfSession != null && oneHand) {
                                     ViewerActionIconButton(
                                         icon = Icons.Rounded.Search,
                                         contentDescription = loc("Поиск", "Search"),
@@ -2212,6 +2353,7 @@ fun ViewerScreen(
                                         fg = if (pdfSearchVisible) MaterialTheme.colorScheme.onPrimary else fg,
                                         active = pdfSearchVisible,
                                         buttonSize = 36.dp,
+                                        minTouchWidth = 40.dp,
                                         onClick = {
                                             val next = !pdfSearchVisible
                                             pdfSearchVisible = next
@@ -2222,7 +2364,7 @@ fun ViewerScreen(
                                         }
                                     )
                                 }
-                                if (themeConfig.viewerOneHandMode && isDirty) {
+                                if (oneHand && isDirty) {
                                     ViewerActionIconButton(
                                         icon = Icons.Rounded.Save,
                                         contentDescription = loc("Сохранить", "Save"),
@@ -2231,57 +2373,20 @@ fun ViewerScreen(
                                         fg = MaterialTheme.colorScheme.onPrimary,
                                         active = true,
                                         buttonSize = 36.dp,
+                                        minTouchWidth = 40.dp,
                                         onClick = performSave
                                     )
                                 }
+                                // Compact thumb-reachable page/TOC pill in One-Hand mode
+                                if (oneHand) {
+                                    centerPageCounter(true)
+                                }
                             }
 
-                            // Center page / slide / sheet indicator embedded directly inside the bottom bar
-                            if (document.format == DocumentFormat.PDF && pdfSession != null && !themeConfig.viewerOneHandMode) {
-                                val totalPdfPages = pdfSession!!.pageCount
-                                val safePdfPage = if (totalPdfPages > 0) currentPdfPage.coerceIn(0, totalPdfPages - 1) + 1 else 0
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .clip(pillShape)
-                                        .clickable { pdfTocDialogVisible = true }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = if (isEn) "Page $safePdfPage / $totalPdfPages" else "Стр. $safePdfPage / $totalPdfPages",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = fg.copy(alpha = 0.88f),
-                                        maxLines = 1
-                                    )
-                                }
-                            } else if (document.format.isOffice && officeDocInfo != null && !themeConfig.viewerOneHandMode) {
-                                val info = officeDocInfo!!
-                                val isPresentation = info.type == LokDocumentType.PRESENTATION || info.type == LokDocumentType.DRAWING
-                                if (!isPresentation) {
-                                    val counterText = when (info.type) {
-                                        LokDocumentType.TEXT -> {
-                                            val total = info.pageRects.size.coerceAtLeast(1)
-                                            val cur = officeVisibleIndex.coerceIn(0, total - 1) + 1
-                                            if (isEn) "Page $cur / $total" else "Стр. $cur / $total"
-                                        }
-                                        LokDocumentType.SPREADSHEET ->
-                                            info.partNames.getOrElse(officeActivePart) {
-                                                if (isEn) "Sheet ${officeActivePart + 1}" else "Лист ${officeActivePart + 1}"
-                                            }
-                                        else -> "${officeVisibleIndex.coerceAtLeast(0) + 1}"
-                                    }
-                                    Text(
-                                        text = counterText,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = fg.copy(alpha = 0.86f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .align(Alignment.Center)
-                                            .padding(horizontal = 8.dp)
-                                    )
+                            // Center page / slide / sheet indicator embedded directly inside the bottom bar (Standard mode)
+                            if (!oneHand) {
+                                Box(modifier = Modifier.align(Alignment.Center)) {
+                                    centerPageCounter(false)
                                 }
                             }
 
@@ -2760,6 +2865,55 @@ fun ViewerScreen(
                 }
             }
 
+            // Brief non-blocking floating pill confirming active reading mode after cycling
+            AnimatedVisibility(
+                visible = pageModeToast != null,
+                enter = fadeIn(tween(140)) + scaleIn(tween(160), initialScale = 0.92f),
+                exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.94f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 94.dp)
+            ) {
+                val activeToastMode = pageModeToast ?: themeConfig.pageMode
+                val modeIcon = when (activeToastMode) {
+                    PageReadingMode.ORIGINAL -> Icons.Rounded.LightMode
+                    PageReadingMode.SMART_DARK -> Icons.Rounded.DarkMode
+                    PageReadingMode.SEPIA -> Icons.Rounded.AutoStories
+                }
+                val modeLabel = when (activeToastMode) {
+                    PageReadingMode.ORIGINAL -> loc("Светлая страница", "Light page")
+                    PageReadingMode.SMART_DARK -> loc("Тёмная страница", "Smart Dark")
+                    PageReadingMode.SEPIA -> loc("Сепия", "Sepia")
+                }
+                GlassSurface(
+                    darkSurfaceOverride = isDarkPage,
+                    cornerRadius = 22.dp,
+                    enableLens = false
+                ) {
+                    val toastFg = LocalContentColor.current
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = modeIcon,
+                            contentDescription = null,
+                            tint = if (isDarkPage) MaterialTheme.colorScheme.primary else toastFg.copy(alpha = 0.88f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = modeLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = toastFg,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
@@ -2784,6 +2938,7 @@ internal fun ViewerActionIconButton(
     enabled: Boolean = true,
     active: Boolean = false,
     buttonSize: Dp = 40.dp,
+    minTouchWidth: Dp = 44.dp,
     onClick: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -2802,21 +2957,36 @@ internal fun ViewerActionIconButton(
     } else {
         Modifier
     }
+    // Generous >= 44x48 dp touch target wrapping the compact visual button with shape-clipped ripple
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .size(buttonSize)
-            .clip(shape)
-            .background(bg)
-            .then(borderMod)
-            .clickable(enabled = enabled, onClick = onClick),
+            .defaultMinSize(minWidth = minTouchWidth, minHeight = 48.dp)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = fg,
-            modifier = Modifier.size(if (buttonSize <= 36.dp) 19.dp else 20.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(buttonSize)
+                .clip(shape)
+                .background(bg)
+                .indication(interactionSource, LocalIndication.current)
+                .then(borderMod),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = fg,
+                modifier = Modifier.size(if (buttonSize <= 36.dp) 19.dp else 20.dp)
+            )
+        }
     }
 }
 

@@ -1,7 +1,15 @@
 package com.smokkych.glassdocs
 
+import com.smokkych.glassdocs.core.ui.AccentPreset
+import com.smokkych.glassdocs.core.ui.AppStylePreset
+import com.smokkych.glassdocs.core.ui.AppThemeConfig
+import com.smokkych.glassdocs.core.ui.LensStyle
+import com.smokkych.glassdocs.core.ui.ThemeMode
+import com.smokkych.glassdocs.core.ui.UiStyle
 import com.smokkych.glassdocs.ui.findTextLineMatches
 import com.smokkych.glassdocs.ui.findTextMatches
+import com.smokkych.glassdocs.ui.formatFilesCount
+import com.smokkych.glassdocs.ui.inferActiveStylePreset
 import com.smokkych.glassdocs.ui.readUtf8Chunk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -126,5 +134,37 @@ class AppLogicFixesTest {
         assertEquals(1, lineHits[0].first)
         assertEquals(1, lineHits[1].first)
         assertTrue(lineHits[0].second.last < lineHits[1].second.first)
+    }
+
+    @Test
+    fun formatFilesCount_pluralizesRussianAndEnglishCorrectly() {
+        assertEquals("0 файлов", formatFilesCount(0, en = false))
+        assertEquals("1 файл", formatFilesCount(1, en = false))
+        assertEquals("2 файла", formatFilesCount(2, en = false))
+        assertEquals("4 файла", formatFilesCount(4, en = false))
+        assertEquals("5 файлов", formatFilesCount(5, en = false))
+        assertEquals("11 файлов", formatFilesCount(11, en = false))
+        assertEquals("14 файлов", formatFilesCount(14, en = false))
+        assertEquals("21 файл", formatFilesCount(21, en = false))
+        assertEquals("22 файла", formatFilesCount(22, en = false))
+        assertEquals("25 файлов", formatFilesCount(25, en = false))
+        assertEquals("111 файлов", formatFilesCount(111, en = false))
+        assertEquals("358 файлов", formatFilesCount(358, en = false))
+
+        assertEquals("0 files", formatFilesCount(0, en = true))
+        assertEquals("1 file", formatFilesCount(1, en = true))
+        assertEquals("2 files", formatFilesCount(2, en = true))
+        assertEquals("358 files", formatFilesCount(358, en = true))
+    }
+
+    @Test
+    fun inferActiveStylePreset_distinguishesAllPresets() {
+        assertEquals(AppStylePreset.APPLE_GLASS, inferActiveStylePreset(AppThemeConfig(style = UiStyle.LIQUID_GLASS, glassBlurRadiusDp = 7f)))
+        assertEquals(AppStylePreset.FROSTED_ICE, inferActiveStylePreset(AppThemeConfig(style = UiStyle.LIQUID_GLASS, glassBlurRadiusDp = 30f, lensStyle = LensStyle.OUTLINE)))
+        assertEquals(AppStylePreset.PIXEL_EXPRESSIVE, inferActiveStylePreset(AppThemeConfig(style = UiStyle.MATERIAL_3_EXPRESSIVE, themeMode = ThemeMode.SYSTEM)))
+        assertEquals(AppStylePreset.WARM_PAPER, inferActiveStylePreset(AppThemeConfig(style = UiStyle.MATERIAL_3_EXPRESSIVE, themeMode = ThemeMode.LIGHT, accent = AccentPreset.AMBER)))
+        assertEquals(AppStylePreset.WINDOWS_FLUENT, inferActiveStylePreset(AppThemeConfig(style = UiStyle.FLUENT_2)))
+        assertEquals(AppStylePreset.PURE_AMOLED, inferActiveStylePreset(AppThemeConfig(style = UiStyle.AMOLED_MINIMAL)))
+        assertEquals(AppStylePreset.CLASSIC_LITE, inferActiveStylePreset(AppThemeConfig(style = UiStyle.CLASSIC_LITE)))
     }
 }

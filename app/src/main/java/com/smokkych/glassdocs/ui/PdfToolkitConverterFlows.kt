@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -44,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -64,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +85,7 @@ import com.smokkych.glassdocs.core.ui.AdaptiveLinearProgressIndicator
 import com.smokkych.glassdocs.core.ui.AdaptiveLoadingIndicator
 import com.smokkych.glassdocs.core.ui.AdaptiveSectionCard
 import com.smokkych.glassdocs.core.ui.AdaptiveTextField
+import com.smokkych.glassdocs.core.ui.LocalCustomFontManager
 import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.LocalModalHost
 import com.smokkych.glassdocs.core.ui.LocalThemeConfig
@@ -122,8 +126,8 @@ enum class PdfToolkitTool(
     ),
     PDF_TO_IMAGES(
         id = "pdf_to_img",
-        title = "PDF в фото",
-        titleEn = "PDF to Images",
+        title = "PDF в изображения",
+        titleEn = "PDF to images",
         sourceBadge = "PDF",
         targetBadge = "IMG",
         subtitle = "Страницы в PNG / JPG",
@@ -133,7 +137,7 @@ enum class PdfToolkitTool(
     ),
     MERGE_PDF(
         id = "merge_pdf",
-        title = "Склейка PDF",
+        title = "Слияние PDF",
         titleEn = "Merge PDF",
         sourceBadge = "PDF+",
         targetBadge = "PDF",
@@ -613,8 +617,9 @@ internal fun PdfToolkitStepScreen(
                     shape = RoundedCornerShape(chipCorner),
                     lightweight = true,
                     modifier = Modifier
-                        .size(42.dp)
-                        .clickable(onClick = onBack)
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .size(48.dp)
+                        .clickable(role = Role.Button, onClick = onBack)
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(
@@ -667,11 +672,24 @@ internal fun PdfToolkitStepScreen(
                     }
 
                     errorMsg?.let { err ->
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { errorMsg = null },
+                                modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                            ) {
+                                Text(loc("Скрыть", "Dismiss"))
+                            }
+                        }
                     }
 
                     singlePdfResult?.let { (file, summary) ->
@@ -1543,6 +1561,13 @@ private fun ToolkitSearchBar(
     corner: Dp,
     onQueryChange: (String) -> Unit
 ) {
+    val config = LocalThemeConfig.current
+    val fontManager = LocalCustomFontManager.current
+    val fontVersion = fontManager?.fontLoadVersion?.collectAsState()?.value ?: 0
+    val appFont = remember(config.appFont, config.appCustomFontFile, fontManager, fontVersion) {
+        fontManager?.resolve(config.appFont, config.appCustomFontFile)
+            ?: config.appFont.toFontFamily()
+    }
     SurfaceGlassContainer(
         shape = RoundedCornerShape(corner),
         lightweight = true,
@@ -1551,7 +1576,7 @@ private fun ToolkitSearchBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -1576,8 +1601,9 @@ private fun ToolkitSearchBar(
                     onValueChange = onQueryChange,
                     singleLine = true,
                     textStyle = TextStyle(
+                        fontFamily = appFont,
                         color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 15.sp
+                        fontSize = (15f * config.appFontScale).sp
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier.fillMaxWidth()
@@ -1586,13 +1612,13 @@ private fun ToolkitSearchBar(
             if (query.isNotEmpty()) {
                 IconButton(
                     onClick = { onQueryChange("") },
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                 ) {
                     Icon(
                         Icons.Rounded.Close,
-                        contentDescription = loc("Очистить", "Clear"),
+                        contentDescription = loc("Очистить поиск", "Clear search"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

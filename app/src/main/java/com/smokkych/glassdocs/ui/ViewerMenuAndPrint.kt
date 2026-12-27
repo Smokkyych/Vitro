@@ -1139,7 +1139,11 @@ internal fun ViewerFileMenuSheet(
                                 IconButton(onClick = onToggleFavorite) {
                                     Icon(
                                         imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                                        contentDescription = loc("Избранное", "Favorite"),
+                                        contentDescription = if (isFavorite) {
+                                            loc("Убрать из избранного", "Remove from favorites")
+                                        } else {
+                                            loc("Добавить в избранное", "Add to favorites")
+                                        },
                                         tint = if (isFavorite) Color(0xFFF59E0B) else secondaryFg
                                     )
                                 }
@@ -1398,7 +1402,7 @@ internal fun ViewerFileMenuSheet(
                                     if (showPdfTools) {
                                         ViewerMenuActionRow(
                                             icon = Icons.Rounded.Image,
-                                            label = loc("PDF в изображения", "PDF to images"),
+                                            label = PdfToolkitTool.PDF_TO_IMAGES.title(isEn),
                                             fg = fg,
                                             cornerDp = chipCorner,
                                             onClick = {
@@ -1408,7 +1412,7 @@ internal fun ViewerFileMenuSheet(
                                         )
                                         ViewerMenuActionRow(
                                             icon = Icons.AutoMirrored.Rounded.MergeType,
-                                            label = loc("Слияние PDF", "Merge PDFs"),
+                                            label = PdfToolkitTool.MERGE_PDF.title(isEn),
                                             fg = fg,
                                             cornerDp = chipCorner,
                                             onClick = {
@@ -1418,7 +1422,7 @@ internal fun ViewerFileMenuSheet(
                                         )
                                         ViewerMenuActionRow(
                                             icon = Icons.AutoMirrored.Rounded.CallSplit,
-                                            label = loc("Разделение PDF", "Split PDF"),
+                                            label = PdfToolkitTool.SPLIT_PDF.title(isEn),
                                             fg = fg,
                                             cornerDp = chipCorner,
                                             onClick = {

@@ -1,5 +1,6 @@
 package com.smokkych.glassdocs.core.ui
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -29,6 +31,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,10 +53,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -73,15 +80,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.runtimeShaderEffect
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 data class LiquidNavItem(
@@ -103,7 +116,8 @@ fun LiquidBottomBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    isDocked: Boolean = false
+    isDocked: Boolean = false,
+    externalBarBackdrop: LayerBackdrop? = null
 ) {
     if (items.isEmpty()) return
 
@@ -253,7 +267,9 @@ fun LiquidBottomBar(
 
     val useGlassDroplet = isLiquidGlass && caps.nativeBlurReady
     val outerBackdrop = if (useGlassDroplet) LocalGlassBackdrop.current?.layerBackdrop else null
-    val barExportedBackdrop = if (useGlassDroplet) rememberLayerBackdrop() else null
+    val barExportedBackdrop = if (useGlassDroplet) {
+        externalBarBackdrop ?: rememberLayerBackdrop()
+    } else null
     val tabsContentBackdrop = if (useGlassDroplet) rememberLayerBackdrop() else null
     val lensCombinedBackdrop = if (useGlassDroplet && barExportedBackdrop != null && tabsContentBackdrop != null) {
         if (outerBackdrop != null) {
@@ -392,7 +408,8 @@ fun LiquidBottomBar(
         val lensShape = remember(lensRadius) { RoundedCornerShape(lensRadius) }
         val dragExtraScale = if (config.microAnimations) (config.lensDragScale - 1f).coerceIn(0f, 0.42f) else 0f
 
-        // Sibling 1: Translucent Glass Pill Bar background
+        // Sibling 1: Translucent Glass Pill Bar background (omitted when unified metaball dock provides it)
+        if (externalBarBackdrop == null) {
         GlassSurface(
             modifier = Modifier.fillMaxSize(),
             exportedBackdrop = barExportedBackdrop,
@@ -472,6 +489,7 @@ fun LiquidBottomBar(
                     UiStyle.CLASSIC_LITE -> Unit
                 }
             }
+        }
         }
 
         val activeColor = when (config.style) {
@@ -680,6 +698,659 @@ private fun LiquidNavTabButton(
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private fun rubberBand(rawPx: Float, limitPx: Float): Float {
+    if (limitPx <= 0f) return 0f
+    val a = abs(rawPx)
+    val damped = limitPx * (1f - 1f / (1f + a / limitPx))
+    return if (rawPx < 0f) -damped else damped
+}
+
+/**
+ * Alive, tactile floating "+" button across all 5 GlassDocs styles:
+ * - In Liquid Glass: renders as a translucent, live-blurred optical glass orb matching the bottom bar.
+ * - In M3 Expressive: preserves the ColorOS-safe convex shadow guard for custom shapes.
+ * - Supports press swell + multi-directional rubber-band drag with jelly spring-back on release.
+ */
+@Composable
+fun ElasticFloatingFab(
+    expanded: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val config = LocalThemeConfig.current
+    val isDark = LocalIsDarkTheme.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val viewConfig = LocalViewConfiguration.current
+    val scope = rememberCoroutineScope()
+
+    val fabSize = (config.navBarHeightDp - 4).coerceIn(52, 64).dp
+    val fabShape = adaptiveFabShape(config)
+    val speed = config.animationSpeed.coerceIn(0.5f, 2.0f)
+    val elasticEnabled = config.microAnimations && config.navTransitionStyle != NavTransitionStyle.NONE
+
+    var isPressed by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(false) }
+    var liveDx by remember { mutableFloatStateOf(0f) }
+    var liveDy by remember { mutableFloatStateOf(0f) }
+    val animDx = remember { Animatable(0f) }
+    val animDy = remember { Animatable(0f) }
+    val latestOnClick by rememberUpdatedState(onClick)
+
+    fun currentDx(): Float = if (isDragging) liveDx else animDx.value
+    fun currentDy(): Float = if (isDragging) liveDy else animDy.value
+
+    val pressProgress by animateFloatAsState(
+        targetValue = if (isPressed && elasticEnabled) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 500f * speed),
+        label = "fabPress"
+    )
+    val iconRotation by animateFloatAsState(
+        targetValue = if (expanded) 45f else 0f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 460f * speed),
+        label = "fabIconRot"
+    )
+
+    val maxDragPx = with(density) { 18.dp.toPx() }
+    val returnSpring = remember(speed) {
+        spring<Float>(dampingRatio = 0.52f, stiffness = 460f * speed)
+    }
+
+    val gestureMod = Modifier
+        .semantics {
+            role = Role.Button
+            this.contentDescription = contentDescription
+            onClick(label = contentDescription) {
+                latestOnClick()
+                true
+            }
+        }
+        .pointerInput(elasticEnabled, config.lensHaptics, speed, maxDragPx, viewConfig) {
+            val tapSlopPx = viewConfig.touchSlop * 1.6f
+            val holdTimeoutMs = viewConfig.longPressTimeoutMillis
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val downTime = down.uptimeMillis
+                isPressed = true
+                if (config.lensHaptics && elasticEnabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                var rawX = 0f
+                var rawY = 0f
+                var maxTravel = 0f
+                var handedOff = false
+
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                            ?: event.changes.firstOrNull()
+                            ?: break
+
+                        if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                            val cancelled = change.isConsumed
+                            val holdMs = change.uptimeMillis - downTime
+                            val isTap = !cancelled && maxTravel < tapSlopPx && (!elasticEnabled || holdMs < holdTimeoutMs)
+                            val snapX = liveDx
+                            val snapY = liveDy
+                            isPressed = false
+                            if (isTap) {
+                                latestOnClick()
+                            }
+                            if (isDragging) {
+                                handedOff = true
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    animDx.snapTo(snapX)
+                                    animDy.snapTo(snapY)
+                                    isDragging = false
+                                    liveDx = 0f
+                                    liveDy = 0f
+                                    launch { animDx.animateTo(0f, returnSpring) }
+                                    launch { animDy.animateTo(0f, returnSpring) }
+                                }
+                            } else {
+                                liveDx = 0f
+                                liveDy = 0f
+                            }
+                            break
+                        }
+
+                        val delta = change.positionChange()
+                        if (abs(delta.x) > 0.01f || abs(delta.y) > 0.01f) {
+                            rawX += delta.x
+                            rawY += delta.y
+                            maxTravel = maxOf(maxTravel, hypot(rawX, rawY))
+                            if (elasticEnabled && maxTravel > viewConfig.touchSlop * 0.35f) {
+                                isDragging = true
+                                change.consume()
+                                liveDx = rubberBand(rawX, maxDragPx)
+                                liveDy = rubberBand(rawY, maxDragPx)
+                            }
+                        }
+                    }
+                } finally {
+                    isPressed = false
+                    if (!handedOff) {
+                        isDragging = false
+                        liveDx = 0f
+                        liveDy = 0f
+                        scope.launch {
+                            launch { animDx.animateTo(0f, returnSpring) }
+                            launch { animDy.animateTo(0f, returnSpring) }
+                        }
+                    }
+                }
+            }
+        }
+
+    val motionMod = Modifier.graphicsLayer {
+        val dx = currentDx()
+        val dy = currentDy()
+        translationX = dx
+        translationY = dy
+        val stretchX = (abs(dx) / maxDragPx.coerceAtLeast(1f)) * 0.07f
+        val stretchY = (abs(dy) / maxDragPx.coerceAtLeast(1f)) * 0.07f
+        val baseScale = 1f + pressProgress * 0.09f
+        scaleX = baseScale + stretchX - stretchY * 0.4f
+        scaleY = baseScale + stretchY - stretchX * 0.4f
+    }
+
+    val accent = MaterialTheme.colorScheme.primary
+    val isLiquidGlass = config.style == UiStyle.LIQUID_GLASS
+    val useCustomPathFab = config.style == UiStyle.MATERIAL_3_EXPRESSIVE &&
+        config.m3ExpressiveFab &&
+        config.m3Shape != M3ExpressiveShape.ARCH &&
+        config.m3Shape != M3ExpressiveShape.PILL
+
+    Box(
+        modifier = modifier
+            .size(fabSize)
+            .then(motionMod)
+            .then(gestureMod),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isLiquidGlass) {
+            val tintAlpha = config.glassTintAlpha.coerceIn(0.06f, 0.68f)
+            val glassFabTint = if (isDark) {
+                lerp(Color(0xFF0E1117), accent, if (expanded) 0.52f else 0.28f)
+                    .copy(alpha = (tintAlpha + if (expanded) 0.22f else 0.10f).coerceAtMost(0.64f))
+            } else {
+                lerp(Color(0xFFFFFFFF), accent, if (expanded) 0.34f else 0.18f)
+                    .copy(alpha = (tintAlpha + 0.22f).coerceAtMost(0.78f))
+            }
+            GlassSurface(
+                modifier = Modifier.fillMaxSize(),
+                shape = CircleShape,
+                cornerRadius = fabSize / 2,
+                isPressed = pressProgress,
+                tintOverride = glassFabTint
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = if (isDark) Color.White else if (expanded) accent else Color(0xFF111418),
+                        modifier = Modifier
+                            .size(25.dp)
+                            .graphicsLayer { rotationZ = iconRotation }
+                    )
+                }
+            }
+        } else if (useCustomPathFab) {
+            // Convex CircleShape shadow guard underneath clipped M3 Expressive concave path
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
+                    .clip(fabShape)
+                    .background(accent),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .size(25.dp)
+                        .graphicsLayer { rotationZ = iconRotation }
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .shadow(elevation = 6.dp, shape = fabShape, clip = false)
+                    .clip(fabShape)
+                    .background(accent),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .size(25.dp)
+                        .graphicsLayer { rotationZ = iconRotation }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Unified floating Liquid Glass dock pairing [LiquidBottomBar] with an inline translucent
+ * blurred "+" glass orb rendered through a single-pass AGSL SDF smooth-minimum (metaball) shader.
+ *
+ * - At rest: two crisp, independent Liquid Glass pills with live blur, refraction, and specular rim.
+ * - On press-hold or dragging "+" toward the bar: both glass bodies magnetically pull toward each
+ *   other and fuse seamlessly via a continuous refracting Liquid Glass bridge; pulling away stretches
+ *   and snaps the liquid neck apart with surface tension.
+ */
+@Composable
+fun LiquidGlassDockWithFab(
+    items: List<LiquidNavItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    fabExpanded: Boolean,
+    fabOnLeft: Boolean,
+    fabContentDescription: String,
+    onFabClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val config = LocalThemeConfig.current
+    val caps = LocalActiveGlass.current
+    val isDark = LocalIsDarkTheme.current
+    val backdrop = LocalGlassBackdrop.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val viewConfig = LocalViewConfiguration.current
+    val scope = rememberCoroutineScope()
+
+    val canUseMetaball = config.style == UiStyle.LIQUID_GLASS &&
+        backdrop != null &&
+        caps.nativeBlurReady &&
+        caps.agslReady &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    if (!canUseMetaball) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (fabOnLeft) {
+                ElasticFloatingFab(
+                    expanded = fabExpanded,
+                    contentDescription = fabContentDescription,
+                    onClick = onFabClick
+                )
+            }
+            LiquidBottomBar(
+                items = items,
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                modifier = Modifier.weight(1f)
+            )
+            if (!fabOnLeft) {
+                ElasticFloatingFab(
+                    expanded = fabExpanded,
+                    contentDescription = fabContentDescription,
+                    onClick = onFabClick
+                )
+            }
+        }
+        return
+    }
+
+    val speed = config.animationSpeed.coerceIn(0.5f, 2.0f)
+    val elasticEnabled = config.microAnimations && config.navTransitionStyle != NavTransitionStyle.NONE
+    val sidePad = 16.dp
+    val gap = 12.dp
+    val bleedTop = 28.dp
+    val bleedBottom = 12.dp
+    val barHeight = config.navBarHeightDp.dp
+    val fabSize = (config.navBarHeightDp - 4).coerceIn(52, 64).dp
+    val barCorner = adaptiveBarCornerDp(config)
+
+    var fabPressed by remember { mutableStateOf(false) }
+    var fabDragging by remember { mutableStateOf(false) }
+    var liveDx by remember { mutableFloatStateOf(0f) }
+    var liveDy by remember { mutableFloatStateOf(0f) }
+    val animDx = remember { Animatable(0f) }
+    val animDy = remember { Animatable(0f) }
+    val latestOnFabClick by rememberUpdatedState(onFabClick)
+
+    fun currentDx(): Float = if (fabDragging) liveDx else animDx.value
+    fun currentDy(): Float = if (fabDragging) liveDy else animDy.value
+
+    val pressProgressState: State<Float> = animateFloatAsState(
+        targetValue = if (fabPressed && elasticEnabled) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.60f, stiffness = 420f * speed),
+        label = "dockFabPress"
+    )
+    val iconRotation by animateFloatAsState(
+        targetValue = if (fabExpanded) 45f else 0f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 460f * speed),
+        label = "dockFabRot"
+    )
+
+    val dirToBar = if (fabOnLeft) 1f else -1f
+    val maxTowardBarPx = with(density) { 24.dp.toPx() }
+    val maxAwayPx = with(density) { 12.dp.toPx() }
+    val maxUpPx = with(density) { 22.dp.toPx() }
+    val maxDownPx = with(density) { 9.dp.toPx() }
+    val mergeHapticPx = with(density) { 9.dp.toPx() }
+
+    val returnSpring = remember(speed) {
+        spring<Float>(dampingRatio = 0.50f, stiffness = 430f * speed)
+    }
+
+    val unifiedDockBackdrop = rememberLayerBackdrop()
+    val accent = MaterialTheme.colorScheme.primary
+    val tintAlpha = config.glassTintAlpha.coerceIn(0.04f, 0.72f)
+    val barTint = if (isDark) {
+        Color(0xFF0E1117).copy(alpha = tintAlpha)
+    } else {
+        Color(0xFFFFFFFF).copy(alpha = (tintAlpha + 0.16f).coerceAtMost(0.76f))
+    }
+    val fabTint = if (isDark) {
+        lerp(Color(0xFF0E1117), accent, if (fabExpanded) 0.54f else 0.28f)
+            .copy(alpha = (tintAlpha + if (fabExpanded) 0.22f else 0.11f).coerceAtMost(0.64f))
+    } else {
+        lerp(Color(0xFFFFFFFF), accent, if (fabExpanded) 0.36f else 0.18f)
+            .copy(alpha = (tintAlpha + 0.22f).coerceAtMost(0.78f))
+    }
+    val rimStrength = config.glassRimStrength.coerceIn(0f, 1.4f)
+    val blurDp = (config.glassBlurRadiusDp * config.blurQuality.radiusScale).coerceIn(0f, 40f)
+    val refractionDp = config.glassRefractionDp.coerceIn(0f, 28f)
+    val caDp = config.glassChromaticAberrationDp.coerceIn(0f, 5f)
+    val saturation = config.glassSaturation.coerceIn(0.6f, 1.8f)
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(barHeight + bleedTop + bleedBottom)
+    ) {
+        val sidePadPx = with(density) { sidePad.toPx() }
+        val gapPx = with(density) { gap.toPx() }
+        val bleedTopPx = with(density) { bleedTop.toPx() }
+        val barHeightPx = with(density) { barHeight.toPx() }
+        val fabSizePx = with(density) { fabSize.toPx() }
+        val barWidthDp = (maxWidth - sidePad * 2 - fabSize - gap).coerceAtLeast(160.dp)
+        val barWidthPx = with(density) { barWidthDp.toPx() }
+        val barCornerPx = with(density) { barCorner.toPx() }
+
+        val barLeftDp = if (fabOnLeft) sidePad + fabSize + gap else sidePad
+        val fabLeftDp = if (fabOnLeft) sidePad else maxWidth - sidePad - fabSize
+        val fabTopDp = bleedTop + (barHeight - fabSize) / 2
+
+        val restBarCx = with(density) { barLeftDp.toPx() } + barWidthPx * 0.5f
+        val restBarCy = bleedTopPx + barHeightPx * 0.5f
+        val restFabCx = with(density) { fabLeftDp.toPx() } + fabSizePx * 0.5f
+        val restFabCy = restBarCy
+
+        fun computeBarShiftX(): Float {
+            val press = pressProgressState.value
+            val dx = currentDx()
+            val towardBar = (dx * dirToBar).coerceIn(0f, maxTowardBarPx)
+            val leanPx = with(density) { 2.4.dp.toPx() } * press + towardBar * 0.18f
+            return -dirToBar * leanPx
+        }
+
+        fun computeFabMagneticX(): Float {
+            val press = pressProgressState.value
+            return dirToBar * with(density) { 2.8.dp.toPx() } * press
+        }
+
+        // Layer 1: Unified AGSL Metaball Liquid Glass surface (bar + "+" orb + live liquid bridge)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBackdrop(
+                    backdrop = backdrop.layerBackdrop,
+                    shape = { RectangleShape },
+                    effects = {
+                        if (saturation >= 1.05f) {
+                            vibrancy()
+                        } else if (abs(saturation - 1.0f) > 0.06f) {
+                            colorControls(
+                                brightness = if (isDark) -0.015f else 0.02f,
+                                contrast = 1.02f,
+                                saturation = saturation
+                            )
+                        }
+                        val blurPx = blurDp.dp.toPx()
+                        if (blurPx > 0.5f) {
+                            blur(blurPx)
+                        }
+                        val press = pressProgressState.value
+                        val dx = currentDx()
+                        val dy = currentDy()
+                        val towardBarPx = dx * dirToBar
+                        val barShiftX = computeBarShiftX()
+                        val fabMagX = computeFabMagneticX()
+
+                        val dragActivity = (hypot(dx, dy) / 24.dp.toPx()).coerceIn(0f, 1f)
+                        val mergeDriver = maxOf(press, dragActivity)
+
+                        val baseMergeDp = 23.5f * mergeDriver
+                        val towardBonusDp = (towardBarPx / 1.dp.toPx()).coerceIn(0f, 22f) * 0.36f
+                        val awayPenaltyDp = ((-towardBarPx) / 1.dp.toPx()).coerceIn(0f, 16f) * 0.35f
+                        val mergeKPx = if (mergeDriver <= 0.008f) {
+                            0f
+                        } else {
+                            (baseMergeDp + towardBonusDp - awayPenaltyDp).coerceAtLeast(0f).dp.toPx()
+                        }
+
+                        val baseR = fabSizePx * 0.5f
+                        val stretchX = (abs(dx) / maxTowardBarPx.coerceAtLeast(1f)) * 0.09f
+                        val stretchY = (abs(dy) / maxUpPx.coerceAtLeast(1f)) * 0.09f
+                        val fabRx = baseR * (1f + press * 0.085f + stretchX - stretchY * 0.42f)
+                        val fabRy = baseR * (1f + press * 0.085f + stretchY - stretchX * 0.42f)
+
+                        val barStretchX = abs(barShiftX) * 0.35f
+                        val curBarHalfW = barWidthPx * 0.5f + barStretchX
+                        val curBarHalfH = barHeightPx * 0.5f
+
+                        val refPx = refractionDp.dp.toPx()
+                        val maxRefHeight = (minOf(barHeightPx, fabSizePx) * 0.34f).coerceAtLeast(3f)
+                        val refHeightPx = (refPx * 0.90f).coerceIn(3f, maxRefHeight)
+                        val refAmountPx = (refPx * (1.45f + press * 0.40f))
+                            .coerceAtMost(minOf(barHeightPx, fabSizePx) * 0.46f)
+                        val chromaPx = if (caDp > 0.25f) (caDp * (0.95f + press * 0.45f)).dp.toPx() else 0f
+
+                        // Guarantee generous backdrop padding so refracted edge samples never clamp
+                        val neededPad = maxOf(padding, refAmountPx + chromaPx + 4f)
+                        if (neededPad > padding) padding = neededPad
+
+                        val rimAlpha = (rimStrength * (0.76f + press * 0.24f)).coerceIn(0f, 1f)
+                        val rimWidthPx = (1.10f + press * 0.35f).dp.toPx()
+                        val shadowAlpha = if (isDark) 0.30f else 0.14f
+                        val shadowRadiusPx = (if (isDark) 13.dp else 9.dp).toPx()
+
+                        runtimeShaderEffect(
+                            key = "LiquidDockMetaball",
+                            shaderString = GlassShaders.LIQUID_DOCK_METABALL_AGSL,
+                            uniformShaderName = "content"
+                        ) {
+                            setFloatUniform("offset", -padding, -padding)
+                            setFloatUniform("barCenter", restBarCx + barShiftX, restBarCy)
+                            setFloatUniform("barHalfSize", curBarHalfW, curBarHalfH)
+                            setFloatUniform("barRadius", barCornerPx)
+                            setFloatUniform("fabCenter", restFabCx + dx + fabMagX, restFabCy + dy)
+                            setFloatUniform("fabRadii", fabRx, fabRy)
+                            setFloatUniform("mergeK", mergeKPx)
+                            setFloatUniform("refractionHeight", refHeightPx)
+                            setFloatUniform("refractionAmount", refAmountPx)
+                            setFloatUniform("chromaAmount", chromaPx)
+                            setFloatUniform("barTint", barTint.red, barTint.green, barTint.blue, barTint.alpha)
+                            setFloatUniform("fabTint", fabTint.red, fabTint.green, fabTint.blue, fabTint.alpha)
+                            setFloatUniform("rimColor", 1f, 1f, 1f, rimAlpha)
+                            setFloatUniform("rimWidth", rimWidthPx)
+                            setFloatUniform("shadowAlpha", shadowAlpha)
+                            setFloatUniform("shadowRadius", shadowRadiusPx)
+                        }
+                    },
+                    exportedBackdrop = unifiedDockBackdrop,
+                    highlight = null,
+                    shadow = null,
+                    innerShadow = null
+                )
+        )
+
+        // Layer 2: Interactive Navigation Tabs + Optical Crystal Droplet (locked to bar's elastic lean)
+        LiquidBottomBar(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            externalBarBackdrop = unifiedDockBackdrop,
+            modifier = Modifier
+                .offset(x = barLeftDp, y = bleedTop)
+                .width(barWidthDp)
+                .graphicsLayer {
+                    translationX = computeBarShiftX()
+                }
+        )
+
+        // Layer 3: Translucent Glass "+" Orb interactive layer & rotating icon
+        Box(
+            modifier = Modifier
+                .offset(x = fabLeftDp, y = fabTopDp)
+                .size(fabSize)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = fabContentDescription
+                    onClick(label = fabContentDescription) {
+                        latestOnFabClick()
+                        true
+                    }
+                }
+                .pointerInput(
+                    elasticEnabled,
+                    config.lensHaptics,
+                    speed,
+                    dirToBar,
+                    maxTowardBarPx,
+                    maxAwayPx,
+                    maxUpPx,
+                    maxDownPx,
+                    viewConfig
+                ) {
+                    val tapSlopPx = viewConfig.touchSlop * 1.6f
+                    val holdTimeoutMs = viewConfig.longPressTimeoutMillis
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val downTime = down.uptimeMillis
+                        fabPressed = true
+                        if (config.lensHaptics && elasticEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        var rawX = 0f
+                        var rawY = 0f
+                        var maxTravel = 0f
+                        var firedDeepMergeHaptic = false
+                        var handedOff = false
+
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                    ?: break
+
+                                if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                    val cancelled = change.isConsumed
+                                    val holdMs = change.uptimeMillis - downTime
+                                    val isTap = !cancelled && maxTravel < tapSlopPx && (!elasticEnabled || holdMs < holdTimeoutMs)
+                                    val snapX = liveDx
+                                    val snapY = liveDy
+                                    fabPressed = false
+                                    if (isTap) {
+                                        latestOnFabClick()
+                                    }
+                                    if (fabDragging) {
+                                        handedOff = true
+                                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                            animDx.snapTo(snapX)
+                                            animDy.snapTo(snapY)
+                                            fabDragging = false
+                                            liveDx = 0f
+                                            liveDy = 0f
+                                            launch { animDx.animateTo(0f, returnSpring) }
+                                            launch { animDy.animateTo(0f, returnSpring) }
+                                        }
+                                    } else {
+                                        liveDx = 0f
+                                        liveDy = 0f
+                                    }
+                                    break
+                                }
+
+                                val delta = change.positionChange()
+                                if (abs(delta.x) > 0.01f || abs(delta.y) > 0.01f) {
+                                    rawX += delta.x
+                                    rawY += delta.y
+                                    maxTravel = maxOf(maxTravel, hypot(rawX, rawY))
+                                    if (elasticEnabled && maxTravel > viewConfig.touchSlop * 0.30f) {
+                                        fabDragging = true
+                                        change.consume()
+                                        val limitX = if (rawX * dirToBar >= 0f) maxTowardBarPx else maxAwayPx
+                                        val limitY = if (rawY <= 0f) maxUpPx else maxDownPx
+                                        val nextDx = rubberBand(rawX, limitX)
+                                        val nextDy = rubberBand(rawY, limitY)
+                                        liveDx = nextDx
+                                        liveDy = nextDy
+                                        val toward = nextDx * dirToBar
+                                        if (!firedDeepMergeHaptic && toward >= mergeHapticPx) {
+                                            firedDeepMergeHaptic = true
+                                            if (config.lensHaptics) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        } else if (firedDeepMergeHaptic && toward < mergeHapticPx * 0.45f) {
+                                            firedDeepMergeHaptic = false
+                                        }
+                                    }
+                                }
+                            }
+                        } finally {
+                            fabPressed = false
+                            if (!handedOff) {
+                                fabDragging = false
+                                liveDx = 0f
+                                liveDy = 0f
+                                scope.launch {
+                                    launch { animDx.animateTo(0f, returnSpring) }
+                                    launch { animDy.animateTo(0f, returnSpring) }
+                                }
+                            }
+                        }
+                    }
+                }
+                .graphicsLayer {
+                    val press = pressProgressState.value
+                    translationX = currentDx() + computeFabMagneticX()
+                    translationY = currentDy()
+                    val s = 1f + press * 0.12f
+                    scaleX = s
+                    scaleY = s
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = null,
+                tint = if (isDark) Color.White else if (fabExpanded) accent else Color(0xFF111418),
+                modifier = Modifier
+                    .size(25.dp)
+                    .graphicsLayer { rotationZ = iconRotation }
             )
         }
     }
