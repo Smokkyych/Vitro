@@ -17,9 +17,9 @@
                 android:startX="5"
                 android:startY="5"
                 android:type="linear">
-                <item android:color="#9C0C111D" android:offset="0.0" />
-                <item android:color="#74141D2E" android:offset="0.50" />
-                <item android:color="#96070B14" android:offset="1.0" />
+                <item android:color="#A60C111D" android:offset="0.0" />
+                <item android:color="#7C141D2E" android:offset="0.50" />
+                <item android:color="#9E070B14" android:offset="1.0" />
             </gradient>
         </aapt:attr>
         <aapt:attr name="android:strokeColor">
@@ -30,8 +30,8 @@
                 android:startY="5"
                 android:type="linear">
                 <item android:color="#CCFFFFFF" android:offset="0.0" />
-                <item android:color="#38CBD5E1" android:offset="0.48" />
-                <item android:color="#7A94A3B8" android:offset="1.0" />
+                <item android:color="#3CCBD5E1" android:offset="0.48" />
+                <item android:color="#7E94A3B8" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
@@ -51,67 +51,94 @@
         </aapt:attr>
     </path>
 
-    <!-- Back translucent silver depth layer -->
+    <!-- Left smoked-silver glass sheet of Vitro "V" (proportion-matched with adaptive icons) -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.86"
+        android:scaleY="0.86">
     <path
-        android:pathData="M34,30 L58,30 L69,41 L69,75 C69,78.0 66.6,80.4 63.6,80.4 L34,80.4 C31.0,80.4 28.6,78.0 28.6,75 L28.6,35.4 C28.6,32.4 31.0,30 34,30 Z"
-        android:fillColor="#18FFFFFF"
-        android:strokeColor="#40FFFFFF"
-        android:strokeWidth="1.0" />
-
-    <!-- Main smoked translucent glass document -->
-    <path
-        android:pathData="M38,26 L60,26 L73,39 L73,72 C73,75.5 70.1,78.4 66.6,78.4 L38,78.4 C34.5,78.4 31.6,75.5 31.6,72 L31.6,32.4 C31.6,28.9 34.5,26 38,26 Z"
-        android:strokeWidth="1.7">
+        android:pathData="M26.5,31 Q24.5,27 29.0,27 L41.5,27 Q45.2,27 46.8,31 L62.0,75 Q63.3,79 58.8,79 L48.2,79 Q44.4,79 42.8,75 Z"
+        android:strokeWidth="1.6">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endX="73"
-                android:endY="78.4"
-                android:startX="31.6"
-                android:startY="26"
+                android:endX="62"
+                android:endY="79"
+                android:startX="26"
+                android:startY="27"
                 android:type="linear">
-                <item android:color="#64F1F5F9" android:offset="0.0" />
-                <item android:color="#2E94A3B8" android:offset="0.52" />
-                <item android:color="#1E334155" android:offset="1.0" />
+                <item android:color="#6494A3B8" android:offset="0.0" />
+                <item android:color="#40475569" android:offset="0.55" />
+                <item android:color="#361E293B" android:offset="1.0" />
             </gradient>
         </aapt:attr>
         <aapt:attr name="android:strokeColor">
             <gradient
-                android:endX="73"
-                android:endY="78.4"
-                android:startX="31.6"
-                android:startY="26"
+                android:endX="62"
+                android:endY="79"
+                android:startX="26"
+                android:startY="27"
                 android:type="linear">
-                <item android:color="#F0FFFFFF" android:offset="0.0" />
-                <item android:color="#80CBD5E1" android:offset="0.52" />
-                <item android:color="#5894A3B8" android:offset="1.0" />
+                <item android:color="#E8FFFFFF" android:offset="0.0" />
+                <item android:color="#7894A3B8" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Diagonal glass sheen -->
+    <!-- Luminous silver-white text lines on left sheet -->
     <path
-        android:pathData="M33.5,45 L56,27.2 L63,27.2 L33.5,55.5 Z"
-        android:fillColor="#2AFFFFFF" />
-
-    <!-- Folded glass corner -->
-    <path
-        android:pathData="M60,26 L60,35.2 C60,37.3 61.7,39 63.8,39 L73,39 Z"
-        android:fillColor="#A6FFFFFF" />
-
-    <!-- Luminous silver-white text lines -->
-    <path
-        android:pathData="M40.5,47.5 L62.5,47.5"
+        android:pathData="M33.2,38.5 L44.5,38.5"
         android:strokeColor="#F4FFFFFF"
         android:strokeLineCap="round"
-        android:strokeWidth="3.1" />
+        android:strokeWidth="2.8" />
     <path
-        android:pathData="M40.5,55.8 L63.5,55.8"
-        android:strokeColor="#C2E2E8F0"
+        android:pathData="M35.4,45.0 L47.4,45.0"
+        android:strokeColor="#D0E2E8F0"
         android:strokeLineCap="round"
-        android:strokeWidth="3.1" />
+        android:strokeWidth="2.8" />
     <path
-        android:pathData="M40.5,64.1 L55,64.1"
-        android:strokeColor="#8CCBD5E1"
+        android:pathData="M37.6,51.5 L49.2,51.5"
+        android:strokeColor="#B0CBD5E1"
         android:strokeLineCap="round"
-        android:strokeWidth="3.1" />
+        android:strokeWidth="2.8" />
+    <path
+        android:pathData="M39.8,58.0 L50.8,58.0"
+        android:strokeColor="#8E94A3B8"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+
+    <!-- Right smoked-platinum frosted sheet of Vitro "V" -->
+    <path
+        android:pathData="M61.2,31 Q62.8,27 66.5,27 L75.0,27 L82.8,35.5 L64.5,75 Q62.8,79 58.5,79 L48.2,79 Q43.8,79 45.4,75 Z"
+        android:strokeWidth="1.7">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="46"
+                android:endY="79"
+                android:startX="80"
+                android:startY="27"
+                android:type="linear">
+                <item android:color="#A8F8FAFC" android:offset="0.0" />
+                <item android:color="#5E94A3B8" android:offset="0.58" />
+                <item android:color="#46475569" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="46"
+                android:endY="79"
+                android:startX="80"
+                android:startY="27"
+                android:type="linear">
+                <item android:color="#F4FFFFFF" android:offset="0.0" />
+                <item android:color="#72CBD5E1" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Single crisp curled smoked-glass page corner -->
+    <path
+        android:fillColor="#D4F1F5F9"
+        android:pathData="M75.0,27 L73.4,34.0 Q73.0,36.2 75.5,36.2 L82.8,35.5 Z" />
+    </group>
 </vector>

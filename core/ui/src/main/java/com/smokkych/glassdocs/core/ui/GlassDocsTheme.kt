@@ -113,31 +113,31 @@ fun GlassDocsTheme(
 
         UiStyle.LIQUID_GLASS -> if (isDark) {
             baseScheme.copy(
-                background = Color(0xFF0E1014),
-                surface = Color(0xFF12151B),
-                onBackground = Color(0xFFF2F4F8),
-                onSurface = Color(0xFFF2F4F8),
-                onSurfaceVariant = Color(0xFF9AA3B1),
-                surfaceContainerLowest = Color(0xFF0A0C0F),
-                surfaceContainerLow = Color(0xFF14171D),
-                surfaceContainer = Color(0xFF191D25),
-                surfaceContainerHigh = Color(0xFF222731),
-                surfaceContainerHighest = Color(0xFF2B313D),
-                outlineVariant = Color(0xFF2F3542)
+                background = Color(0xFF0B0F16),
+                surface = Color(0xFF10151F),
+                onBackground = Color(0xFFF3F6FB),
+                onSurface = Color(0xFFF3F6FB),
+                onSurfaceVariant = Color(0xFF9AA7B8),
+                surfaceContainerLowest = Color(0xFF080B11),
+                surfaceContainerLow = Color(0xFF131924),
+                surfaceContainer = Color(0xFF18202D),
+                surfaceContainerHigh = Color(0xFF202A3A),
+                surfaceContainerHighest = Color(0xFF293548),
+                outlineVariant = Color(0xFF2C374A)
             )
         } else {
             baseScheme.copy(
-                background = Color(0xFFF2F3F6),
-                surface = Color(0xFFF7F8FA),
-                onBackground = Color(0xFF111418),
-                onSurface = Color(0xFF111418),
-                onSurfaceVariant = Color(0xFF5A6270),
+                background = Color(0xFFF1F5FA),
+                surface = Color(0xFFF6F9FC),
+                onBackground = Color(0xFF0F141C),
+                onSurface = Color(0xFF0F141C),
+                onSurfaceVariant = Color(0xFF556172),
                 surfaceContainerLowest = Color(0xFFFFFFFF),
-                surfaceContainerLow = Color(0xFFF7F8FA),
+                surfaceContainerLow = Color(0xFFF6F9FC),
                 surfaceContainer = Color(0xFFFFFFFF),
-                surfaceContainerHigh = Color(0xFFE9ECF1),
-                surfaceContainerHighest = Color(0xFFDFE3EA),
-                outlineVariant = Color(0xFFD5DAE2)
+                surfaceContainerHigh = Color(0xFFE7EDF5),
+                surfaceContainerHighest = Color(0xFFDCE5F0),
+                outlineVariant = Color(0xFFCFD9E6)
             )
         }
 
@@ -321,9 +321,36 @@ private fun safeDynamicColorScheme(context: Context, isDark: Boolean): ColorSche
 
 /**
  * Guarantees legible foreground on any custom or wallpaper accent color.
+ * Threshold ~0.19f sits at the exact WCAG crossover between white and deep ink (#09131F).
  */
-private fun contrastingOnAccent(accent: Color): Color =
-    if (accent.luminance() > 0.48f) Color(0xFF111418) else Color.White
+fun contrastingOnAccent(accent: Color): Color =
+    if (accent.luminance() > 0.19f) Color(0xFF09131F) else Color.White
+
+/**
+ * Returns an accent shade that meets WCAG AA contrast (>= 4.8:1) on light porcelain/white/sepia surfaces
+ * and >= 6.0:1 with white foreground text while preserving the original hue.
+ */
+fun accentForLightSurface(accent: Color, maxLuminance: Float = 0.125f): Color {
+    if (accent.luminance() <= maxLuminance) return accent.copy(alpha = 1f)
+    var lo = 0f
+    var hi = 1f
+    repeat(16) {
+        val mid = (lo + hi) * 0.5f
+        val candidate = Color(
+            red = (accent.red * mid).coerceIn(0f, 1f),
+            green = (accent.green * mid).coerceIn(0f, 1f),
+            blue = (accent.blue * mid).coerceIn(0f, 1f),
+            alpha = 1f
+        )
+        if (candidate.luminance() > maxLuminance) hi = mid else lo = mid
+    }
+    return Color(
+        red = (accent.red * lo).coerceIn(0f, 1f),
+        green = (accent.green * lo).coerceIn(0f, 1f),
+        blue = (accent.blue * lo).coerceIn(0f, 1f),
+        alpha = 1f
+    )
+}
 
 private fun buildCustomDarkScheme(accent: Color): ColorScheme = darkColorScheme(
     primary = accent,
@@ -333,30 +360,34 @@ private fun buildCustomDarkScheme(accent: Color): ColorScheme = darkColorScheme(
     secondary = accent.copy(alpha = 0.85f),
     secondaryContainer = accent.copy(alpha = 0.22f),
     onSecondaryContainer = Color.White,
-    background = Color(0xFF111317),
-    surface = Color(0xFF111317),
-    surfaceContainerLow = Color(0xFF171A20),
-    surfaceContainer = Color(0xFF1D2129),
-    surfaceContainerHigh = Color(0xFF252A34),
-    onBackground = Color(0xFFF2F4F8),
-    onSurface = Color(0xFFF2F4F8),
-    onSurfaceVariant = Color(0xFF9EA6B4)
+    background = Color(0xFF0E1219),
+    surface = Color(0xFF0E1219),
+    surfaceContainerLow = Color(0xFF151B24),
+    surfaceContainer = Color(0xFF1B222E),
+    surfaceContainerHigh = Color(0xFF232C3B),
+    onBackground = Color(0xFFF2F5FA),
+    onSurface = Color(0xFFF2F5FA),
+    onSurfaceVariant = Color(0xFF9CA8B9)
 )
 
-private fun buildCustomLightScheme(accent: Color): ColorScheme = lightColorScheme(
-    primary = accent,
-    onPrimary = contrastingOnAccent(accent),
-    primaryContainer = accent.copy(alpha = 0.16f),
-    onPrimaryContainer = Color(0xFF111418),
-    secondary = accent,
-    secondaryContainer = accent.copy(alpha = 0.18f),
-    onSecondaryContainer = Color(0xFF111418),
-    background = Color(0xFFF5F6F9),
-    surface = Color(0xFFF5F6F9),
-    surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xFFECEEF3),
-    surfaceContainerHigh = Color(0xFFE2E5EC),
-    onBackground = Color(0xFF111418),
-    onSurface = Color(0xFF111418),
-    onSurfaceVariant = Color(0xFF525B68)
-)
+private fun buildCustomLightScheme(accent: Color): ColorScheme {
+    // Deepen luminous light-hue accents (such as Vitro Glacier #38BDF8) on porcelain light surfaces for WCAG AA contrast.
+    val lightPrimary = accentForLightSurface(accent)
+    return lightColorScheme(
+        primary = lightPrimary,
+        onPrimary = contrastingOnAccent(lightPrimary),
+        primaryContainer = lightPrimary.copy(alpha = 0.16f),
+        onPrimaryContainer = Color(0xFF0F141C),
+        secondary = lightPrimary,
+        secondaryContainer = lightPrimary.copy(alpha = 0.18f),
+        onSecondaryContainer = Color(0xFF0F141C),
+        background = Color(0xFFF3F6FA),
+        surface = Color(0xFFF3F6FA),
+        surfaceContainerLow = Color(0xFFFFFFFF),
+        surfaceContainer = Color(0xFFEAF0F7),
+        surfaceContainerHigh = Color(0xFFDFE7F1),
+        onBackground = Color(0xFF0F141C),
+        onSurface = Color(0xFF0F141C),
+        onSurfaceVariant = Color(0xFF525D6D)
+    )
+}

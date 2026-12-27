@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+
+    <!-- Subtle obsidian glass backing pill inset safely inside Android 12+ 192dp circular splash mask -->
+    <path
+        android:pathData="M100,74 L188,74 Q214,74 214,100 L214,188 Q214,214 188,214 L100,214 Q74,214 74,188 L74,100 Q74,74 100,74 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="208"
+                android:endY="210"
+                android:startX="80"
+                android:startY="78"
+                android:type="linear">
+                <item android:color="#FF1A2230" android:offset="0" />
+                <item android:color="#FF0E131D" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M100,74.8 L188,74.8 Q213.2,74.8 213.2,100 L213.2,188 Q213.2,213.2 188,213.2 L100,213.2 Q74.8,213.2 74.8,188 L74.8,100 Q74.8,74.8 100,74.8 Z"
+        android:strokeWidth="1.6"
+        android:strokeColor="#4DFFFFFF" />
+
+    <group
+        android:pivotX="144"
+        android:pivotY="144"
+        android:scaleX="0.92"
+        android:scaleY="0.92">
+    <!-- Left glass document sheet (Luminous Vitro Glacier Cyan) -->
+    <path
+        android:pathData="M93,98 Q90,90 98,90 L124,90 Q131,90 134,98 L161,188 Q163,196 155,196 L133,196 Q126,196 123,188 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="146"
+                android:endY="196"
+                android:startX="96"
+                android:startY="90"
+                android:type="linear">
+                <item android:color="#FF56D4FF" android:offset="0" />
+                <item android:color="#FF0EA5E9" android:offset="0.55" />
+                <item android:color="#FF1D6FE2" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M93,98 Q90,90 98,90 L124,90 Q131,90 134,98 L161,188 Q163,196 155,196 L133,196 Q126,196 123,188 Z"
+        android:strokeWidth="1.5"
+        android:strokeColor="#99E0F7FF" />
+
+    <!-- Document lines on left cyan glass sheet -->
+    <path
+        android:pathData="M107,114 L128,114"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeColor="#CCFFFFFF" />
+    <path
+        android:pathData="M113,128 L136,128"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeColor="#B3FFFFFF" />
+    <path
+        android:pathData="M119,142 L138,142"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeColor="#99FFFFFF" />
+    <path
+        android:pathData="M126,158 L143,158"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeColor="#80FFFFFF" />
+
+    <!-- Right glass document sheet (Frosted Crystal White with top-right curled page corner) -->
+    <path
+        android:pathData="M154,98 Q157,90 164,90 L182,90 L196,104 L165,188 Q162,196 155,196 L133,196 Q125,196 127,188 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="136"
+                android:endY="196"
+                android:startX="188"
+                android:startY="92"
+                android:type="linear">
+                <item android:color="#EBFFFFFF" android:offset="0" />
+                <item android:color="#BFE2EDF9" android:offset="0.58" />
+                <item android:color="#99A5C4E8" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M154,98 Q157,90 164,90 L182,90 L196,104 L165,188 Q162,196 155,196 L133,196 Q125,196 127,188 Z"
+        android:strokeWidth="1.6"
+        android:strokeColor="#CCFFFFFF" />
+
+    <!-- Folded top-right page corner -->
+    <path
+        android:fillColor="#F5FFFFFF"
+        android:pathData="M182,90 L179,102 Q178,106 182,106 L196,104 Z" />
+    </group>
+</vector>

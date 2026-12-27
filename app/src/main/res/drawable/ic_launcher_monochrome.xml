@@ -4,16 +4,23 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M38,24 L62,24 L76,38 L76,74 C76,77.9 72.9,81 69,81 L38,81 C34.1,81 31,77.9 31,74 L31,31 C31,27.1 34.1,24 38,24 Z M61,28 L38,28 C36.3,28 35,29.3 35,31 L35,74 C35,75.7 36.3,77 38,77 L69,77 C70.7,77 72,75.7 72,74 L72,40 L63,40 C61.9,40 61,39.1 61,38 Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M41,46 L65,46 C66.1,46 67,46.9 67,48 C67,49.1 66.1,50 65,50 L41,50 C39.9,50 39,49.1 39,48 C39,46.9 39.9,46 41,46 Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M41,55 L65,55 C66.1,55 67,55.9 67,57 C67,58.1 66.1,59 65,59 L41,59 C39.9,59 39,58.1 39,57 C39,55.9 39.9,55 41,55 Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M41,64 L57,64 C58.1,64 59,64.9 59,66 C59,67.1 58.1,68 57,68 L41,68 C39.9,68 39,67.1 39,66 C39,64.9 39.9,64 41,64 Z" />
+
+    <!-- Sculpted Vitro "V" monochrome silhouette scaled inside 33dp Material You safe zone -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.80"
+        android:scaleY="0.80">
+        <!-- Left document sheet with negative-space horizontal text bars (evenOdd) -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M26.5,31 Q24.5,27 29.0,27 L41.5,27 Q45.2,27 46.8,31 L62.0,75 Q63.3,79 58.8,79 L48.2,79 Q44.4,79 42.8,75 Z M32.8,37.2 L43.4,37.2 C44.4,37.2 45.2,38.0 45.2,39.0 C45.2,40.0 44.4,40.8 43.4,40.8 L32.8,40.8 C31.8,40.8 31.0,40.0 31.0,39.0 C31.0,38.0 31.8,37.2 32.8,37.2 Z M35.2,44.2 L46.2,44.2 C47.2,44.2 48.0,45.0 48.0,46.0 C48.0,47.0 47.2,47.8 46.2,47.8 L35.2,47.8 C34.2,47.8 33.4,47.0 33.4,46.0 C33.4,45.0 34.2,44.2 35.2,44.2 Z M37.6,51.2 L47.6,51.2 C48.6,51.2 49.4,52.0 49.4,53.0 C49.4,54.0 48.6,54.8 47.6,54.8 L37.6,54.8 C36.6,54.8 35.8,54.0 35.8,53.0 C35.8,52.0 36.6,51.2 37.6,51.2 Z" />
+
+        <!-- Right document sheet overlapping cleanly at the V apex with crisp folded corner silhouette -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M61.2,31 Q62.8,27 66.5,27 L75.0,27 L82.8,35.5 L64.5,75 Q62.8,79 58.5,79 L48.2,79 Q43.8,79 45.4,75 Z M73.8,29.5 L72.5,34.4 C72.3,35.4 73.0,36.2 74.0,36.2 L79.5,35.8 Z" />
+    </group>
 </vector>

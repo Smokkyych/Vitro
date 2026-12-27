@@ -8,8 +8,7 @@ import androidx.annotation.DrawableRes
 
 enum class AppIconCategory(val labelRu: String, val labelEn: String) {
     GLASS("Стекло", "Glass"),
-    MONOCHROME("Монохромные", "Monochrome"),
-    COLLECTION("Коллекция", "Collection");
+    COLLECTION("Монохром и коллекция", "Monochrome & Collection");
 
     fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
@@ -27,8 +26,8 @@ enum class AppIconOption(
 ) {
     DEFAULT(
         aliasSimpleName = "LauncherIconDefault",
-        titleRu = "Liquid Glass",
-        titleEn = "Liquid Glass",
+        titleRu = "Vitro",
+        titleEn = "Vitro",
         subtitleRu = "Классическая",
         subtitleEn = "Classic",
         category = AppIconCategory.GLASS,
@@ -47,7 +46,7 @@ enum class AppIconOption(
     ),
     FROSTED(
         aliasSimpleName = "LauncherIconFrosted",
-        titleRu = "Матовое стекло",
+        titleRu = "Матовый лёд",
         titleEn = "Frosted",
         subtitleRu = "Светлый лёд",
         subtitleEn = "Light ice",
@@ -71,26 +70,17 @@ enum class AppIconOption(
         titleEn = "AMOLED Black",
         subtitleRu = "Чистый чёрный",
         subtitleEn = "Pure black",
-        category = AppIconCategory.MONOCHROME,
+        category = AppIconCategory.COLLECTION,
         mipmapRes = R.mipmap.ic_launcher_mono_dark
     ),
     MONO_LIGHT(
         aliasSimpleName = "LauncherIconMonoLight",
         titleRu = "Белая",
         titleEn = "White",
-        subtitleRu = "Минимализм",
-        subtitleEn = "Minimal",
-        category = AppIconCategory.MONOCHROME,
+        subtitleRu = "Фарфор и графит",
+        subtitleEn = "Porcelain minimal",
+        category = AppIconCategory.COLLECTION,
         mipmapRes = R.mipmap.ic_launcher_mono_light
-    ),
-    MONO_OUTLINE(
-        aliasSimpleName = "LauncherIconMonoOutline",
-        titleRu = "Контур",
-        titleEn = "Outline",
-        subtitleRu = "Линии",
-        subtitleEn = "Wireframe",
-        category = AppIconCategory.MONOCHROME,
-        mipmapRes = R.mipmap.ic_launcher_mono_outline
     ),
     MONO_TITANIUM(
         aliasSimpleName = "LauncherIconMonoTitanium",
@@ -98,44 +88,17 @@ enum class AppIconOption(
         titleEn = "Titanium",
         subtitleRu = "Графит и серебро",
         subtitleEn = "Graphite & silver",
-        category = AppIconCategory.MONOCHROME,
-        mipmapRes = R.mipmap.ic_launcher_mono_titanium
-    ),
-    PRISM(
-        aliasSimpleName = "LauncherIconPrism",
-        titleRu = "Кристалл",
-        titleEn = "Prism",
-        subtitleRu = "Призма",
-        subtitleEn = "3D prism",
         category = AppIconCategory.COLLECTION,
-        mipmapRes = R.mipmap.ic_launcher_prism
+        mipmapRes = R.mipmap.ic_launcher_mono_titanium
     ),
     AURORA(
         aliasSimpleName = "LauncherIconAurora",
         titleRu = "Аврора",
         titleEn = "Aurora",
-        subtitleRu = "Изумруд",
+        subtitleRu = "Северный изумруд",
         subtitleEn = "Emerald glass",
         category = AppIconCategory.COLLECTION,
         mipmapRes = R.mipmap.ic_launcher_aurora
-    ),
-    NEON(
-        aliasSimpleName = "LauncherIconNeon",
-        titleRu = "Неон",
-        titleEn = "Neon",
-        subtitleRu = "Кибер-контур",
-        subtitleEn = "Cyber glow",
-        category = AppIconCategory.COLLECTION,
-        mipmapRes = R.mipmap.ic_launcher_neon
-    ),
-    GOLD(
-        aliasSimpleName = "LauncherIconGold",
-        titleRu = "Золото",
-        titleEn = "Gold",
-        subtitleRu = "Шампань",
-        subtitleEn = "Champagne",
-        category = AppIconCategory.COLLECTION,
-        mipmapRes = R.mipmap.ic_launcher_gold
     );
 
     fun title(en: Boolean): String = if (en) titleEn else titleRu

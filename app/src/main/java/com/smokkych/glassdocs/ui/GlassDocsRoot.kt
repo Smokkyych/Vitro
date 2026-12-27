@@ -38,11 +38,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MergeType
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +60,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -69,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -167,14 +170,7 @@ fun GlassDocsRoot(
     val showOnboarding = !themeConfig.onboardingCompleted && openDoc == null
     val needsBackdrop = themeConfig.style.usesLiveBackdrop && openDoc == null && !showOnboarding
     val backdrop = if (needsBackdrop) rememberGlassBackdrop() else null
-
-    BackHandler(enabled = modalHost.isShowing && openDoc == null) {
-        modalHost.dismiss()
-    }
-
-    BackHandler(enabled = fabMenuExpanded && !modalHost.isShowing && openDoc == null) {
-        fabMenuExpanded = false
-    }
+    val tabStateHolder = rememberSaveableStateHolder()
 
     // Refresh storage permission status and rescan when returning from system Settings (ON_RESUME)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -319,9 +315,8 @@ fun GlassDocsRoot(
     }
 
     val navItems = listOf(
-        LiquidNavItem("files", loc("Файлы", "Files"), Icons.Rounded.Description),
-        LiquidNavItem("favorites", loc("Избранное", "Favorites"), Icons.Rounded.Star),
-        LiquidNavItem("converter", loc("Конвертер", "Convert"), Icons.Rounded.SwapHoriz),
+        LiquidNavItem("files", loc("Библиотека", "Library"), Icons.Rounded.Description),
+        LiquidNavItem("studio", loc("Студия", "Studio"), Icons.Rounded.AutoAwesomeMosaic),
         LiquidNavItem("settings", loc("Настройки", "Settings"), Icons.Rounded.Settings)
     )
 
@@ -419,48 +414,41 @@ fun GlassDocsRoot(
                         },
                         label = "mainTabTransition"
                     ) { tab ->
-                        when (tab) {
-                            0 -> FilesTabScreen(
-                                container = container,
-                                onOpenDocument = { navViewModel.openDocument(it) },
-                                onOpenFilePicker = { openDocLauncher.launch(arrayOf("*/*")) },
-                                onPinFolderClick = { pinFolderLauncher.launch(null) },
-                                onRequestScannerAccess = requestScannerPermission,
-                                onOpenPdfTool = { tool -> navViewModel.openPdfTool(tool.id) },
-                                onOpenConverter = { navViewModel.selectTab(2) },
-                                onShowMessage = { msg -> scope.launch { rootSnackbarHost.showSnackbar(msg) } },
-                                topExtraPadding = topExtraPad,
-                                bottomExtraPadding = bottomExtraPad,
-                                showHeaderAddButton = themeConfig.fabPosition == FabPosition.IN_HEADER,
-                                onHeaderAddClick = { fabMenuExpanded = !fabMenuExpanded }
-                            )
-                            1 -> FavoritesTabScreen(
-                                container = container,
-                                onOpenDocument = { navViewModel.openDocument(it) },
-                                onGoToFiles = { navViewModel.selectTab(0) },
-                                onOpenPdfTool = { tool -> navViewModel.openPdfTool(tool.id) },
-                                onOpenConverter = { navViewModel.selectTab(2) },
-                                onShowMessage = { msg -> scope.launch { rootSnackbarHost.showSnackbar(msg) } },
-                                topExtraPadding = topExtraPad,
-                                bottomExtraPadding = bottomExtraPad
-                            )
-                            2 -> {
-                                val pendingPdfToolId by navViewModel.pendingPdfToolId.collectAsState()
-                                ConverterTabScreen(
+                        tabStateHolder.SaveableStateProvider(key = tab) {
+                            when (tab) {
+                                0 -> FilesTabScreen(
                                     container = container,
                                     onOpenDocument = { navViewModel.openDocument(it) },
-                                    pendingPdfToolId = pendingPdfToolId,
-                                    onConsumePendingPdfTool = { navViewModel.consumePendingPdfTool() },
+                                    onOpenFilePicker = { openDocLauncher.launch(arrayOf("*/*")) },
+                                    onPinFolderClick = { pinFolderLauncher.launch(null) },
+                                    onRequestScannerAccess = requestScannerPermission,
+                                    onOpenPdfTool = { tool, doc -> navViewModel.openPdfTool(tool.id, doc) },
+                                    onOpenConverter = { doc -> navViewModel.openConverterForDocument(doc) },
+                                    onShowMessage = { msg -> scope.launch { rootSnackbarHost.showSnackbar(msg) } },
+                                    topExtraPadding = topExtraPad,
+                                    bottomExtraPadding = bottomExtraPad,
+                                    showHeaderAddButton = themeConfig.fabPosition == FabPosition.IN_HEADER,
+                                    onHeaderAddClick = { fabMenuExpanded = !fabMenuExpanded }
+                                )
+                                1 -> {
+                                    val pendingStudioRequest by navViewModel.pendingStudioRequest.collectAsState()
+                                    ConverterTabScreen(
+                                        container = container,
+                                        navViewModel = navViewModel,
+                                        onOpenDocument = { navViewModel.openDocument(it) },
+                                        pendingStudioRequest = pendingStudioRequest,
+                                        onConsumePendingStudioRequest = { navViewModel.consumePendingStudioRequest() },
+                                        topExtraPadding = topExtraPad,
+                                        bottomExtraPadding = bottomExtraPad
+                                    )
+                                }
+                                else -> SettingsTabScreen(
+                                    container = container,
+                                    onRequestScannerAccess = requestScannerPermission,
                                     topExtraPadding = topExtraPad,
                                     bottomExtraPadding = bottomExtraPad
                                 )
                             }
-                            3 -> SettingsTabScreen(
-                                container = container,
-                                onRequestScannerAccess = requestScannerPermission,
-                                topExtraPadding = topExtraPad,
-                                bottomExtraPadding = bottomExtraPad
-                            )
                         }
                     }
                 }
@@ -535,7 +523,7 @@ fun GlassDocsRoot(
                     .then(popoverPadding)
             ) {
                 GlassSurface(
-                    modifier = Modifier.width(232.dp),
+                    modifier = Modifier.width(248.dp),
                     cornerRadius = 22.dp
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
@@ -545,6 +533,22 @@ fun GlassDocsRoot(
                             onClick = {
                                 fabMenuExpanded = false
                                 openDocLauncher.launch(arrayOf("*/*"))
+                            }
+                        )
+                        FabMenuItem(
+                            icon = Icons.Rounded.AddPhotoAlternate,
+                            label = loc("Собрать PDF из фото", "Images to PDF"),
+                            onClick = {
+                                fabMenuExpanded = false
+                                navViewModel.openPdfTool(PdfToolkitTool.IMAGES_TO_PDF.id)
+                            }
+                        )
+                        FabMenuItem(
+                            icon = Icons.AutoMirrored.Rounded.MergeType,
+                            label = loc("Объединить PDF", "Merge PDF"),
+                            onClick = {
+                                fabMenuExpanded = false
+                                navViewModel.openPdfTool(PdfToolkitTool.MERGE_PDF.id)
                             }
                         )
                         HorizontalDivider(
@@ -745,6 +749,15 @@ fun GlassDocsRoot(
 
             // Live-backdrop modal dialog overlay (real Kyant0 Liquid Glass / M3 Expressive / Fluent 2 dialogs)
             AdaptiveModalOverlay(host = modalHost)
+
+            // Registered AFTER AnimatedContent so LIFO BackHandler precedence always closes FAB menu / modals
+            // before any inner subscreen (Settings submenu, Converter preset, PDF toolkit, or Library filters).
+            BackHandler(enabled = fabMenuExpanded && !modalHost.isShowing && openDoc == null) {
+                fabMenuExpanded = false
+            }
+            BackHandler(enabled = modalHost.isShowing && openDoc == null) {
+                modalHost.dismiss()
+            }
             }
 
             // Full-screen ViewerScreen mounted as a sibling overlay so tab/scroll/converter states persist across opens,
@@ -756,7 +769,7 @@ fun GlassDocsRoot(
                         navViewModel = navViewModel,
                         document = openDoc,
                         onReplaceDocument = { replacement -> navViewModel.openDocument(replacement) },
-                        onOpenPdfTool = { tool -> navViewModel.openPdfTool(tool.id) },
+                        onOpenPdfTool = { tool -> navViewModel.openPdfTool(tool.id, openDoc) },
                         onClose = {
                             navViewModel.closeDocument()
                             scope.launch { container.fileRepository.refreshAll() }
@@ -817,9 +830,17 @@ internal fun GlassBackdropCanvas(
 
         GlassBackgroundStyle.GRAPHITE -> {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val topGlow = if (isDark) Color(0xFFE2E8F0).copy(alpha = 0.17f) else Color(0xFF475569).copy(alpha = 0.14f)
-                val midGlow = if (isDark) Color(0xFF94A3B8).copy(alpha = 0.14f) else Color(0xFF64748B).copy(alpha = 0.11f)
-                val bottomGlow = if (isDark) Color(0xFFCBD5E1).copy(alpha = 0.13f) else Color(0xFF334155).copy(alpha = 0.10f)
+                val topGlow = if (isDark) {
+                    lerp(Color(0xFFD8E6F6), primary, 0.20f).copy(alpha = 0.16f)
+                } else {
+                    lerp(Color(0xFF475569), primary, 0.18f).copy(alpha = 0.13f)
+                }
+                val midGlow = if (isDark) {
+                    lerp(Color(0xFF8CA4BE), primary, 0.26f).copy(alpha = 0.13f)
+                } else {
+                    lerp(Color(0xFF64748B), primary, 0.18f).copy(alpha = 0.10f)
+                }
+                val bottomGlow = if (isDark) Color(0xFFCBD5E1).copy(alpha = 0.11f) else Color(0xFF334155).copy(alpha = 0.09f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(topGlow, Color.Transparent),

@@ -349,6 +349,10 @@ class LokClient(private val context: Context) {
                 "Не удалось открыть документ",
                 "Failed to open document"
             )
+            LokEngineService.ERR_TIMEOUT -> CoreLocale.text(
+                "Превышено время ожидания обработки документа",
+                "Document processing timed out"
+            )
             LokEngineService.ERR_INTERNAL -> CoreLocale.text(
                 "Внутренняя ошибка обработки документа",
                 "Internal document processing error"
@@ -390,8 +394,20 @@ class LokClient(private val context: Context) {
                     )
                 }
             }
+            val docInfo = runCatching { readDocumentInfo(svc) }.getOrNull()
+            if (docInfo == null) {
+                hasActiveDocument = false
+                runCatching { svc.closeDocument() }
+                scheduleIdleReclaimIfUnused()
+                return@withLock LokOpenResult.Error(
+                    CoreLocale.text(
+                        "Не удалось прочитать структуру документа",
+                        "Failed to read document metadata"
+                    )
+                )
+            }
             hasActiveDocument = true
-            LokOpenResult.Success(readDocumentInfo(svc))
+            LokOpenResult.Success(docInfo)
         }
     }
 
@@ -606,9 +622,9 @@ class LokClient(private val context: Context) {
         val names = (0 until parts).map { idx ->
             svc.getPartName(idx).orEmpty().ifBlank {
                 when (type) {
-                    LokDocumentType.SPREADSHEET -> "Лист ${idx + 1}"
-                    LokDocumentType.PRESENTATION -> "Слайд ${idx + 1}"
-                    else -> "Часть ${idx + 1}"
+                    LokDocumentType.SPREADSHEET -> CoreLocale.text("Лист ${idx + 1}", "Sheet ${idx + 1}")
+                    LokDocumentType.PRESENTATION -> CoreLocale.text("Слайд ${idx + 1}", "Slide ${idx + 1}")
+                    else -> CoreLocale.text("Часть ${idx + 1}", "Part ${idx + 1}")
                 }
             }
         }

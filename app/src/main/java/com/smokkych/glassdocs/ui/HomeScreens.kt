@@ -10,8 +10,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
@@ -33,12 +35,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.MergeType
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -47,6 +51,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -64,6 +69,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.ViewModule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -86,10 +92,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -102,6 +111,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.smokkych.glassdocs.AppContainer
+import com.smokkych.glassdocs.MainNavViewModel
+import com.smokkych.glassdocs.StudioLaunchRequest
 import com.smokkych.glassdocs.core.files.DocumentCategory
 import com.smokkych.glassdocs.core.files.DocumentFormat
 import com.smokkych.glassdocs.core.files.DocumentItem
@@ -113,6 +124,7 @@ import com.smokkych.glassdocs.core.files.PinnedFolder
 import com.smokkych.glassdocs.core.files.mergeLibraryDocuments
 import com.smokkych.glassdocs.core.files.suspendRunCatching
 import com.smokkych.glassdocs.core.ui.AdaptiveDialog
+import com.smokkych.glassdocs.core.ui.AdaptiveFileBadge
 import com.smokkych.glassdocs.core.ui.AdaptiveLinearProgressIndicator
 import com.smokkych.glassdocs.core.ui.AdaptiveLoadingIndicator
 import com.smokkych.glassdocs.core.ui.AdaptiveSectionCard
@@ -151,6 +163,93 @@ private enum class LibrarySortMode(val labelRu: String, val labelEn: String) {
     fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
+private enum class LibraryMode {
+    ALL,
+    FAVORITES
+}
+
+@Composable
+private fun LibraryModeSwitcher(
+    mode: LibraryMode,
+    favoritesCount: Int,
+    onSelect: (LibraryMode) -> Unit
+) {
+    val config = LocalThemeConfig.current
+    val isEn = LocalIsEnglish.current
+    val outerShape = RoundedCornerShape(adaptiveChipCornerDp(config))
+    val innerShape = RoundedCornerShape((adaptiveChipCornerDp(config) - 3.dp).coerceAtLeast(8.dp))
+
+    SurfaceGlassContainer(
+        shape = outerShape,
+        lightweight = true,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            val allSelected = mode == LibraryMode.ALL
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 40.dp)
+                    .clip(innerShape)
+                    .background(if (allSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                    .clickable(role = Role.Tab) { onSelect(LibraryMode.ALL) }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = loc("Все файлы", "All files"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (allSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (allSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            val favSelected = mode == LibraryMode.FAVORITES
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 40.dp)
+                    .clip(innerShape)
+                    .background(if (favSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                    .clickable(role = Role.Tab) { onSelect(LibraryMode.FAVORITES) }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = if (favSelected) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        contentDescription = null,
+                        tint = if (favSelected) MaterialTheme.colorScheme.onPrimary else Color(0xFFF59E0B),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (favoritesCount > 0) {
+                            loc(isEn, "Избранное ($favoritesCount)", "Favorites ($favoritesCount)")
+                        } else {
+                            loc("Избранное", "Favorites")
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (favSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (favSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun FilesTabScreen(
     container: AppContainer,
@@ -158,8 +257,8 @@ fun FilesTabScreen(
     onOpenFilePicker: () -> Unit = {},
     onPinFolderClick: () -> Unit,
     onRequestScannerAccess: () -> Unit,
-    onOpenPdfTool: (PdfToolkitTool) -> Unit = {},
-    onOpenConverter: () -> Unit = {},
+    onOpenPdfTool: (PdfToolkitTool, DocumentItem) -> Unit = { _, _ -> },
+    onOpenConverter: (DocumentItem) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     topExtraPadding: Dp = 0.dp,
     bottomExtraPadding: Dp = 112.dp,
@@ -174,11 +273,48 @@ fun FilesTabScreen(
     val isScanning by container.fileRepository.isScanning.collectAsState()
     val hasScanner by container.allFilesAccess.collectAsState()
 
+    var libraryMode by rememberSaveable { mutableStateOf(LibraryMode.ALL) }
+    val favoritesCount = remember(recents) { recents.count { it.isFavorite } }
+    val filesListState = rememberLazyListState()
     var query by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf(DocumentCategory.ALL) }
     var sortMode by rememberSaveable { mutableStateOf(LibrarySortMode.DATE_DESC) }
-    var showSortDialog by remember { mutableStateOf(false) }
     var activeSafFolder by remember { mutableStateOf<PinnedFolder?>(null) }
+    val modalHost = LocalModalHost.current
+
+    if (libraryMode == LibraryMode.FAVORITES) {
+        FavoritesTabScreen(
+            container = container,
+            onOpenDocument = onOpenDocument,
+            onGoToFiles = { libraryMode = LibraryMode.ALL },
+            onOpenPdfTool = onOpenPdfTool,
+            onOpenConverter = onOpenConverter,
+            onShowMessage = onShowMessage,
+            modeSwitcher = {
+                LibraryModeSwitcher(
+                    mode = libraryMode,
+                    favoritesCount = favoritesCount,
+                    onSelect = { libraryMode = it }
+                )
+            },
+            topExtraPadding = topExtraPadding,
+            bottomExtraPadding = bottomExtraPadding
+        )
+        return
+    }
+
+    BackHandler(
+        enabled = modalHost?.isShowing != true &&
+            (activeSafFolder != null || query.isNotBlank() || selectedCategory != DocumentCategory.ALL)
+    ) {
+        when {
+            activeSafFolder != null -> activeSafFolder = null
+            query.isNotBlank() -> query = ""
+            selectedCategory != DocumentCategory.ALL -> selectedCategory = DocumentCategory.ALL
+        }
+    }
+
+    var showSortDialog by remember { mutableStateOf(false) }
     var safFolderDocs by remember { mutableStateOf<List<DocumentItem>>(emptyList()) }
     var quickActionDoc by remember { mutableStateOf<DocumentItem?>(null) }
     var fileInfoDoc by remember { mutableStateOf<DocumentItem?>(null) }
@@ -227,6 +363,7 @@ fun FilesTabScreen(
     val sectionGap = config.uiDensity.listSpacingDp.dp
 
     LazyColumn(
+        state = filesListState,
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(),
@@ -240,7 +377,7 @@ fun FilesTabScreen(
         // Editorial Screen Header
         item(key = "files_header") {
             ScreenTitleHeader(
-                title = loc("Документы", "Documents"),
+                title = loc("Библиотека", "Library"),
                 subtitle = if (mergedDocs.isEmpty()) null else formatFilesCount(mergedDocs.size, isEn),
                 trailing = {
                     Row(
@@ -389,6 +526,16 @@ fun FilesTabScreen(
                         }
                     }
                 }
+            )
+            Spacer(Modifier.height(sectionGap))
+        }
+
+        // All / Favorites mode switcher integrated inside Library
+        item(key = "files_mode_switcher") {
+            LibraryModeSwitcher(
+                mode = libraryMode,
+                favoritesCount = favoritesCount,
+                onSelect = { libraryMode = it }
             )
             Spacer(Modifier.height(sectionGap))
         }
@@ -781,11 +928,11 @@ fun FilesTabScreen(
             },
             onOpenPdfTool = { tool ->
                 quickActionDoc = null
-                onOpenPdfTool(tool)
+                onOpenPdfTool(tool, latestDoc)
             },
             onOpenConverter = {
                 quickActionDoc = null
-                onOpenConverter()
+                onOpenConverter(latestDoc)
             },
             onShowInfo = {
                 quickActionDoc = null
@@ -871,9 +1018,10 @@ fun FavoritesTabScreen(
     container: AppContainer,
     onOpenDocument: (DocumentItem) -> Unit,
     onGoToFiles: () -> Unit = {},
-    onOpenPdfTool: (PdfToolkitTool) -> Unit = {},
-    onOpenConverter: () -> Unit = {},
+    onOpenPdfTool: (PdfToolkitTool, DocumentItem) -> Unit = { _, _ -> },
+    onOpenConverter: (DocumentItem) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
+    modeSwitcher: (@Composable () -> Unit)? = null,
     topExtraPadding: Dp = 0.dp,
     bottomExtraPadding: Dp = 112.dp
 ) {
@@ -892,6 +1040,15 @@ fun FavoritesTabScreen(
     var movingDoc by remember { mutableStateOf<DocumentItem?>(null) }
     var quickActionDoc by remember { mutableStateOf<DocumentItem?>(null) }
     var fileInfoDoc by remember { mutableStateOf<DocumentItem?>(null) }
+    val modalHost = LocalModalHost.current
+
+    BackHandler(enabled = modalHost?.isShowing != true && (selectedFolderFilter != null || modeSwitcher != null)) {
+        if (selectedFolderFilter != null) {
+            selectedFolderFilter = null
+        } else {
+            onGoToFiles()
+        }
+    }
 
     // If selected folder was deleted, reset filter cleanly
     LaunchedEffect(favoriteFolders, selectedFolderFilter) {
@@ -928,7 +1085,7 @@ fun FavoritesTabScreen(
     ) {
         item(key = "fav_header") {
             ScreenTitleHeader(
-                title = loc("Избранное", "Favorites"),
+                title = if (modeSwitcher != null) loc("Библиотека", "Library") else loc("Избранное", "Favorites"),
                 subtitle = if (favorites.isEmpty()) null else formatFilesCount(favorites.size, isEn),
                 trailing = {
                     SurfaceGlassContainer(
@@ -962,6 +1119,13 @@ fun FavoritesTabScreen(
                 }
             )
             Spacer(Modifier.height(sectionGap))
+        }
+
+        if (modeSwitcher != null) {
+            item(key = "fav_mode_switcher") {
+                modeSwitcher()
+                Spacer(Modifier.height(sectionGap))
+            }
         }
 
         // Favorite Folders Strip
@@ -1141,11 +1305,11 @@ fun FavoritesTabScreen(
             },
             onOpenPdfTool = { tool ->
                 quickActionDoc = null
-                onOpenPdfTool(tool)
+                onOpenPdfTool(tool, latestDoc)
             },
             onOpenConverter = {
                 quickActionDoc = null
-                onOpenConverter()
+                onOpenConverter(latestDoc)
             },
             onShowInfo = {
                 quickActionDoc = null
@@ -1474,23 +1638,29 @@ private enum class ConverterFilter(val labelRu: String, val labelEn: String) {
 @Composable
 fun ConverterTabScreen(
     container: AppContainer,
+    navViewModel: MainNavViewModel,
     onOpenDocument: (DocumentItem) -> Unit = {},
-    pendingPdfToolId: String? = null,
-    onConsumePendingPdfTool: () -> Unit = {},
+    pendingStudioRequest: StudioLaunchRequest? = null,
+    onConsumePendingStudioRequest: () -> Unit = {},
     topExtraPadding: Dp = 0.dp,
     bottomExtraPadding: Dp = 112.dp
 ) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext }
     val config = LocalThemeConfig.current
     val isEn = LocalIsEnglish.current
     val scope = rememberCoroutineScope()
     val recents by container.fileRepository.recents.collectAsState()
     val scanned by container.fileRepository.scannedFiles.collectAsState()
+    val convState by navViewModel.studioConversionState.collectAsState()
 
     var lokInstalled by remember { mutableStateOf<Boolean?>(null) }
     var converterFilter by rememberSaveable { mutableStateOf(ConverterFilter.ALL) }
     var activePresetId by rememberSaveable { mutableStateOf<String?>(null) }
     var activePdfToolId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activePdfInitialDoc by rememberSaveable(stateSaver = NullableDocumentItemSaver) { mutableStateOf(null) }
+    var targetConvertDoc by rememberSaveable(stateSaver = NullableDocumentItemSaver) { mutableStateOf(null) }
+
     val activePreset = remember(activePresetId) {
         activePresetId?.let { id -> ConversionMatrix.presets.firstOrNull { it.id == id } }
     }
@@ -1498,50 +1668,55 @@ fun ConverterTabScreen(
         activePdfToolId?.let { id -> PdfToolkitTool.entries.firstOrNull { it.id == id } }
     }
 
-    LaunchedEffect(pendingPdfToolId) {
-        if (pendingPdfToolId != null) {
-            val matched = PdfToolkitTool.entries.firstOrNull { it.id == pendingPdfToolId }
-            if (matched != null) {
-                activePresetId = null
-                activePdfToolId = matched.id
+    LaunchedEffect(pendingStudioRequest) {
+        when (val req = pendingStudioRequest) {
+            is StudioLaunchRequest.OpenPdfTool -> {
+                val matched = PdfToolkitTool.entries.firstOrNull { it.id == req.toolId }
+                if (matched != null) {
+                    navViewModel.cancelStudioConversion()
+                    activePresetId = null
+                    targetConvertDoc = null
+                    activePdfInitialDoc = req.document
+                    activePdfToolId = matched.id
+                }
+                onConsumePendingStudioRequest()
             }
-            onConsumePendingPdfTool()
+            is StudioLaunchRequest.ConvertDocument -> {
+                navViewModel.cancelStudioConversion()
+                activePdfToolId = null
+                activePdfInitialDoc = null
+                activePresetId = null
+                targetConvertDoc = req.document
+                onConsumePendingStudioRequest()
+            }
+            null -> Unit
         }
     }
     val modalHost = LocalModalHost.current
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
-    var isConverting by remember { mutableStateOf(false) }
-    var convertingLabel by remember { mutableStateOf<String?>(null) }
-    var conversionError by remember { mutableStateOf<String?>(null) }
-    var convertedResultPath by rememberSaveable { mutableStateOf<String?>(null) }
-    var convertedResultFormatName by rememberSaveable { mutableStateOf<String?>(null) }
-    val convertedResult: Pair<File, DocumentFormat>? = remember(convertedResultPath, convertedResultFormatName) {
-        val path = convertedResultPath ?: return@remember null
-        val fmtName = convertedResultFormatName ?: return@remember null
+    val isConverting = convState.isConverting
+    val convertingLabel = convState.convertingLabel
+    val conversionError = convState.conversionError
+    val savedMessage = convState.savedMessage
+    val pendingPasswordSource = convState.pendingPasswordSource
+    val wrongPassword = convState.wrongPassword
+    val convertedResult: Pair<File, DocumentFormat>? = remember(convState.convertedResultPath, convState.convertedResultFormatName) {
+        val path = convState.convertedResultPath ?: return@remember null
+        val fmtName = convState.convertedResultFormatName ?: return@remember null
         val file = File(path).takeIf { it.exists() } ?: return@remember null
         val fmt = runCatching { DocumentFormat.valueOf(fmtName) }.getOrNull() ?: return@remember null
         file to fmt
     }
-    fun setConvertedResult(pair: Pair<File, DocumentFormat>?) {
-        convertedResultPath = pair?.first?.absolutePath
-        convertedResultFormatName = pair?.second?.name
-    }
-    var conversionJob by remember { mutableStateOf<Job?>(null) }
-    var savedMessage by remember { mutableStateOf<String?>(null) }
-    var pendingPasswordSource by remember { mutableStateOf<Pair<DocumentItem, DocumentFormat>?>(null) }
-    var wrongPassword by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = activePreset != null && activePdfTool == null && modalHost?.isShowing != true) {
-        conversionJob?.cancel()
-        conversionJob = null
-        isConverting = false
-        convertingLabel = null
-        activePresetId = null
-        searchQuery = ""
-        conversionError = null
-        savedMessage = null
-        setConvertedResult(null)
+    BackHandler(enabled = (activePreset != null || targetConvertDoc != null) && activePdfTool == null && modalHost?.isShowing != true) {
+        if (activePreset != null) {
+            navViewModel.cancelStudioConversion()
+            activePresetId = null
+            searchQuery = ""
+        } else {
+            targetConvertDoc = null
+        }
     }
 
     val saveConvertedMime = convertedResult?.second?.mimeType ?: "*/*"
@@ -1551,11 +1726,11 @@ fun ConverterTabScreen(
     ) { targetUri: Uri? ->
         val res = convertedResult ?: return@rememberLauncherForActivityResult
         if (targetUri != null) {
-            scope.launch {
+            navViewModel.launchStudioWork {
                 suspendRunCatching {
                     container.fileRepository.persistUriPermission(targetUri)
                     withContext(Dispatchers.IO) {
-                        FileSafetyUtils.openWriteStream(context.contentResolver, targetUri)?.use { out ->
+                        FileSafetyUtils.openWriteStream(appContext.contentResolver, targetUri)?.use { out ->
                             FileInputStream(res.first).use { inp ->
                                 inp.copyTo(out)
                                 out.flush()
@@ -1564,82 +1739,100 @@ fun ConverterTabScreen(
                     }
                     val resolved = container.fileRepository.resolveDocumentFromUri(targetUri, persistPermission = true)
                     container.fileRepository.recordOpened(resolved)
-                    savedMessage = loc(isEn, "Сохранено: ${resolved.displayName}", "Saved: ${resolved.displayName}")
+                    navViewModel.updateStudioConversion {
+                        it.copy(savedMessage = loc(isEn, "Сохранено: ${resolved.displayName}", "Saved: ${resolved.displayName}"))
+                    }
                 }.onFailure { err ->
-                    conversionError = err.localizedMessage
-                        ?: loc(isEn, "Не удалось сохранить результат", "Failed to save result")
+                    navViewModel.updateStudioConversion {
+                        it.copy(
+                            conversionError = err.localizedMessage
+                                ?: loc(isEn, "Не удалось сохранить результат", "Failed to save result")
+                        )
+                    }
                 }
             }
         }
     }
 
     val runConversion: (DocumentItem, DocumentFormat, String?) -> Unit = { source, targetFmt, pwd ->
-        if (!isConverting) {
-            conversionJob?.cancel()
-            var thisJob: Job? = null
-            thisJob = scope.launch {
-                isConverting = true
-                convertingLabel = "${source.displayName} → ${targetFmt.extension.uppercase()}"
-                conversionError = null
-                savedMessage = null
-                setConvertedResult(null)
-                var tempWsHash: String? = null
-                try {
-                    suspendRunCatching {
-                        val ws = container.workspaceManager.openEphemeralWorkspace(source)
-                        tempWsHash = ws.docHash
-                        val baseName = FileSafetyUtils.sanitizeBaseName(source.displayName, "converted")
-                        val outDir = File(context.cacheDir, "converted").apply { mkdirs() }
-                        val outFile = FileSafetyUtils.safeChildFile(
-                            outDir,
-                            "$baseName.${targetFmt.extension}",
-                            "converted.${targetFmt.extension}"
+        val label = "${source.displayName} → ${targetFmt.extension.uppercase()}"
+        navViewModel.launchStudioConversion(label) {
+            var tempWsHash: String? = null
+            try {
+                suspendRunCatching {
+                    val ws = container.workspaceManager.openEphemeralWorkspace(source)
+                    tempWsHash = ws.docHash
+                    val baseName = FileSafetyUtils.sanitizeBaseName(source.displayName, "converted")
+                    val outDir = File(appContext.cacheDir, "converted").apply { mkdirs() }
+                    val outFile = FileSafetyUtils.safeChildFile(
+                        outDir,
+                        "$baseName.${targetFmt.extension}",
+                        "converted.${targetFmt.extension}"
+                    )
+                    if (source.format == DocumentFormat.PDF && targetFmt == DocumentFormat.DOCX) {
+                        try {
+                            PdfToolkit.pdfToDocx(appContext, ws.workingFile, outFile, pwd)
+                            navViewModel.updateStudioConversion {
+                                it.copy(
+                                    pendingPasswordSource = null,
+                                    wrongPassword = false,
+                                    convertedResultPath = outFile.absolutePath,
+                                    convertedResultFormatName = targetFmt.name
+                                )
+                            }
+                        } catch (_: SecurityException) {
+                            navViewModel.updateStudioConversion {
+                                it.copy(
+                                    pendingPasswordSource = source to targetFmt,
+                                    wrongPassword = !pwd.isNullOrEmpty()
+                                )
+                            }
+                        }
+                    } else {
+                        when (val res = container.lokClient.convertDocument(ws.workingFile, outFile, targetFmt.extension, pwd)) {
+                            is LokConversionResult.Success -> {
+                                navViewModel.updateStudioConversion {
+                                    it.copy(
+                                        pendingPasswordSource = null,
+                                        wrongPassword = false,
+                                        convertedResultPath = res.outputFile.absolutePath,
+                                        convertedResultFormatName = targetFmt.name
+                                    )
+                                }
+                            }
+                            is LokConversionResult.PasswordRequired -> {
+                                navViewModel.updateStudioConversion {
+                                    it.copy(
+                                        pendingPasswordSource = source to targetFmt,
+                                        wrongPassword = res.wrongPassword
+                                    )
+                                }
+                            }
+                            is LokConversionResult.Error -> {
+                                navViewModel.updateStudioConversion {
+                                    it.copy(
+                                        pendingPasswordSource = null,
+                                        conversionError = res.message
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }.onFailure { err ->
+                    navViewModel.updateStudioConversion {
+                        it.copy(
+                            conversionError = err.localizedMessage
+                                ?: loc(isEn, "Ошибка конвертации", "Conversion error")
                         )
-                        if (source.format == DocumentFormat.PDF && targetFmt == DocumentFormat.DOCX) {
-                            try {
-                                PdfToolkit.pdfToDocx(context, ws.workingFile, outFile, pwd)
-                                pendingPasswordSource = null
-                                wrongPassword = false
-                                setConvertedResult(outFile to targetFmt)
-                            } catch (_: SecurityException) {
-                                pendingPasswordSource = source to targetFmt
-                                wrongPassword = !pwd.isNullOrEmpty()
-                            }
-                        } else {
-                            when (val res = container.lokClient.convertDocument(ws.workingFile, outFile, targetFmt.extension, pwd)) {
-                                is LokConversionResult.Success -> {
-                                    pendingPasswordSource = null
-                                    wrongPassword = false
-                                    setConvertedResult(res.outputFile to targetFmt)
-                                }
-                                is LokConversionResult.PasswordRequired -> {
-                                    pendingPasswordSource = source to targetFmt
-                                    wrongPassword = res.wrongPassword
-                                }
-                                is LokConversionResult.Error -> {
-                                    pendingPasswordSource = null
-                                    conversionError = res.message
-                                }
-                            }
-                        }
-                    }.onFailure { err ->
-                        conversionError = err.localizedMessage
-                            ?: loc(isEn, "Ошибка конвертации", "Conversion error")
                     }
-                } finally {
-                    tempWsHash?.let { hash ->
-                        container.applicationScope.launch {
-                            container.workspaceManager.cleanWorkspace(hash)
-                        }
-                    }
-                    if (conversionJob === thisJob) {
-                        conversionJob = null
-                        isConverting = false
-                        convertingLabel = null
+                }
+            } finally {
+                tempWsHash?.let { hash ->
+                    container.applicationScope.launch {
+                        container.workspaceManager.cleanWorkspace(hash)
                     }
                 }
             }
-            conversionJob = thisJob
         }
     }
 
@@ -1649,22 +1842,30 @@ fun ConverterTabScreen(
     ) { uri: Uri? ->
         val preset = activePreset ?: return@rememberLauncherForActivityResult
         if (uri != null) {
-            scope.launch {
+            navViewModel.launchStudioWork {
                 suspendRunCatching {
                     container.fileRepository.resolveDocumentFromUri(uri, persistPermission = true)
                 }.onSuccess { doc ->
                     if (doc.format !in preset.sourceFormats) {
-                        conversionError = loc(
-                            isEn,
-                            "Неподходящий формат файла (${doc.badgeLabel()}). Требуется: ${preset.acceptedSubtitle}",
-                            "Unsupported file format (${doc.badgeLabel()}). Expected: ${preset.acceptedSubtitle}"
-                        )
+                        navViewModel.updateStudioConversion {
+                            it.copy(
+                                conversionError = loc(
+                                    isEn,
+                                    "Неподходящий формат файла (${doc.badgeLabel()}). Требуется: ${preset.acceptedSubtitle}",
+                                    "Unsupported file format (${doc.badgeLabel()}). Expected: ${preset.acceptedSubtitle}"
+                                )
+                            )
+                        }
                     } else {
                         runConversion(doc, preset.targetFormat, null)
                     }
                 }.onFailure { err ->
-                    conversionError = err.localizedMessage
-                        ?: loc(isEn, "Не удалось открыть выбранный файл", "Failed to open selected file")
+                    navViewModel.updateStudioConversion {
+                        it.copy(
+                            conversionError = err.localizedMessage
+                                ?: loc(isEn, "Не удалось открыть выбранный файл", "Failed to open selected file")
+                        )
+                    }
                 }
             }
         }
@@ -1705,11 +1906,150 @@ fun ConverterTabScreen(
         verticalArrangement = Arrangement.spacedBy(sectionGap)
     ) {
         if (preset == null) {
-            // STEP 1: Choose conversion direction ("from -> to")
+            // STEP 1: Studio hub (PDF tools hero + smart file handoff + format converter)
             item(key = "conv_header") {
                 ScreenTitleHeader(
-                    title = loc("Конвертер", "Convert")
+                    title = loc("Студия", "Studio"),
+                    subtitle = loc("PDF-инструменты и конвертация", "PDF tools & conversion")
                 )
+            }
+
+            // Smart "with this file" handoff banner when launched from Library / Favorites / Viewer
+            val attachedDoc = targetConvertDoc
+            if (attachedDoc != null) {
+                val compatiblePresets = ConversionMatrix.presets.filter { attachedDoc.format in it.sourceFormats }
+                item(key = "studio_attached_doc") {
+                    SurfaceGlassContainer(
+                        shape = RoundedCornerShape(cardCorner),
+                        lightweight = false,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AdaptiveFileBadge(
+                                    label = attachedDoc.badgeLabel(),
+                                    badgeColor = formatBadgeColor(attachedDoc.format),
+                                    size = 40.dp,
+                                    fontSize = 10.5.sp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = loc("Выбранный файл", "Selected file"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = attachedDoc.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { targetConvertDoc = null },
+                                    modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = loc("Убрать файл", "Clear file"),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            if (compatiblePresets.isNotEmpty()) {
+                                Text(
+                                    text = loc("Конвертировать сразу в:", "Convert directly to:"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    compatiblePresets.take(4).forEach { targetPreset ->
+                                        val canRun = lokInstalled != false || targetPreset.id == "pdf_to_docx"
+                                        FilledTonalButton(
+                                            enabled = canRun && !isConverting,
+                                            shape = RoundedCornerShape(chipCorner),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                navViewModel.cancelStudioConversion()
+                                                activePresetId = targetPreset.id
+                                                searchQuery = ""
+                                                targetConvertDoc = null
+                                                runConversion(attachedDoc, targetPreset.targetFormat, null)
+                                            }
+                                        ) {
+                                            Text(
+                                                text = targetPreset.targetBadge,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = loc(
+                                        "Для формата ${attachedDoc.badgeLabel()} нет доступных направлений конвертации.",
+                                        "No conversion targets available for ${attachedDoc.badgeLabel()}."
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            if (attachedDoc.format == DocumentFormat.PDF) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(
+                                        PdfToolkitTool.ORGANIZE_PDF to loc("Страницы", "Pages"),
+                                        PdfToolkitTool.COMPRESS_PDF to loc("Сжать", "Compress"),
+                                        PdfToolkitTool.SPLIT_PDF to loc("Разделить", "Split")
+                                    ).forEach { (pdfTool, shortLabel) ->
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(chipCorner))
+                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                                .clickable {
+                                                    activePdfInitialDoc = attachedDoc
+                                                    activePdfToolId = pdfTool.id
+                                                    targetConvertDoc = null
+                                                }
+                                                .padding(vertical = 9.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = shortLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             if (lokInstalled == false) {
@@ -1783,101 +2123,55 @@ fun ConverterTabScreen(
             }
 
             val openPreset: (ConversionPreset) -> Unit = { itemPreset ->
-                conversionJob?.cancel()
-                conversionJob = null
+                navViewModel.cancelStudioConversion()
                 activePresetId = itemPreset.id
                 searchQuery = ""
-                conversionError = null
-                savedMessage = null
-                setConvertedResult(null)
             }
 
             if (converterFilter == ConverterFilter.ALL) {
-                // Featured Quick Actions (top 4 everyday workflows)
-                val wordToPdf = ConversionMatrix.presets.firstOrNull { it.id == "word_to_pdf" }
-                val pdfToDocx = ConversionMatrix.presets.firstOrNull { it.id == "pdf_to_docx" }
-                val featuredPresetIds = setOf("word_to_pdf", "pdf_to_docx")
-
-                item(key = "conv_quick_actions_hdr") {
+                // Hero PDF Studio Grid (all 6 offline PDF tools front and center)
+                item(key = "studio_pdf_hero_hdr") {
                     Text(
-                        text = loc("Частые задачи", "Quick actions"),
+                        text = loc("Инструменты PDF", "PDF studio tools"),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
-                item(key = "conv_quick_row_0") {
+                val heroTools = listOf(
+                    PdfToolkitTool.IMAGES_TO_PDF,
+                    PdfToolkitTool.MERGE_PDF,
+                    PdfToolkitTool.COMPRESS_PDF,
+                    PdfToolkitTool.ORGANIZE_PDF,
+                    PdfToolkitTool.SPLIT_PDF,
+                    PdfToolkitTool.PDF_TO_IMAGES
+                )
+                val heroRows = heroTools.chunked(2)
+                items(heroRows.size, key = { idx -> "studio_pdf_hero_row_$idx" }) { rowIdx ->
+                    val pair = heroRows[rowIdx]
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        PdfToolkitPresetCard(
-                            tool = PdfToolkitTool.IMAGES_TO_PDF,
-                            cornerRadius = cardCorner,
-                            onClick = { activePdfToolId = PdfToolkitTool.IMAGES_TO_PDF.id },
-                            modifier = Modifier.weight(1f)
-                        )
-                        PdfToolkitPresetCard(
-                            tool = PdfToolkitTool.MERGE_PDF,
-                            cornerRadius = cardCorner,
-                            onClick = { activePdfToolId = PdfToolkitTool.MERGE_PDF.id },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                if (wordToPdf != null && pdfToDocx != null) {
-                    item(key = "conv_quick_row_1") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ConversionPresetCard(
-                                preset = wordToPdf,
-                                enabled = lokInstalled != false,
-                                cornerRadius = cardCorner,
-                                onClick = { openPreset(wordToPdf) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            ConversionPresetCard(
-                                preset = pdfToDocx,
-                                enabled = true,
-                                cornerRadius = cardCorner,
-                                onClick = { openPreset(pdfToDocx) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-
-                // Remaining PDF Tools
-                val restPdfTools = listOf(PdfToolkitTool.PDF_TO_IMAGES, PdfToolkitTool.SPLIT_PDF)
-                item(key = "conv_group_pdf_more") {
-                    Text(
-                        text = loc("Инструменты PDF", "PDF tools"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
-                item(key = "conv_toolkit_rest_row") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        restPdfTools.forEach { toolItem ->
+                        pair.forEach { toolItem ->
                             PdfToolkitPresetCard(
                                 tool = toolItem,
                                 cornerRadius = cardCorner,
-                                onClick = { activePdfToolId = toolItem.id },
+                                elevated = rowIdx == 0,
+                                onClick = {
+                                    activePdfInitialDoc = null
+                                    activePdfToolId = toolItem.id
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                         }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
 
                 ConversionGroup.entries.forEach { group ->
-                    val groupPresets = ConversionMatrix.presets.filter { it.group == group && it.id !in featuredPresetIds }
+                    val groupPresets = ConversionMatrix.presets.filter { it.group == group }
                     if (groupPresets.isNotEmpty()) {
                         item(key = "conv_group_${group.name}") {
                             Text(
@@ -1930,7 +2224,11 @@ fun ConverterTabScreen(
                             PdfToolkitPresetCard(
                                 tool = toolItem,
                                 cornerRadius = cardCorner,
-                                onClick = { activePdfToolId = toolItem.id },
+                                elevated = rowIdx == 0,
+                                onClick = {
+                                    activePdfInitialDoc = null
+                                    activePdfToolId = toolItem.id
+                                },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -2014,15 +2312,9 @@ fun ConverterTabScreen(
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .size(48.dp)
                             .clickable(role = Role.Button) {
-                                conversionJob?.cancel()
-                                conversionJob = null
-                                isConverting = false
-                                convertingLabel = null
+                                navViewModel.cancelStudioConversion()
                                 activePresetId = null
                                 searchQuery = ""
-                                conversionError = null
-                                savedMessage = null
-                                setConvertedResult(null)
                             }
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -2104,7 +2396,7 @@ fun ConverterTabScreen(
                                 ) {
                                     FilledTonalButton(
                                         onClick = {
-                                            conversionError = null
+                                            navViewModel.updateStudioConversion { it.copy(conversionError = null) }
                                             val mimes = preset.sourceFormats.map { it.mimeType }.distinct().toTypedArray()
                                             pickForPresetLauncher.launch(if (mimes.isNotEmpty()) mimes else arrayOf("*/*"))
                                         },
@@ -2114,7 +2406,7 @@ fun ConverterTabScreen(
                                         Text(loc("Другой файл", "Pick another"), fontSize = 13.sp)
                                     }
                                     TextButton(
-                                        onClick = { conversionError = null },
+                                        onClick = { navViewModel.updateStudioConversion { it.copy(conversionError = null) } },
                                         modifier = Modifier.defaultMinSize(minHeight = 44.dp)
                                     ) {
                                         Text(loc("Скрыть", "Dismiss"))
@@ -2175,7 +2467,7 @@ fun ConverterTabScreen(
                                                 format = fmt,
                                                 sizeBytes = file.length(),
                                                 lastModifiedMs = file.lastModified(),
-                                                originLabel = loc(isEn, "Конвертер", "Converter")
+                                                originLabel = loc(isEn, "Конвертер", "Converted")
                                             )
                                             onOpenDocument(tempDoc)
                                         },
@@ -2342,8 +2634,9 @@ fun ConverterTabScreen(
             wrongPassword = wrongPassword,
             onSubmit = { pwd -> runConversion(source, targetFmt, pwd) },
             onDismiss = {
-                pendingPasswordSource = null
-                wrongPassword = false
+                navViewModel.updateStudioConversion {
+                    it.copy(pendingPasswordSource = null, wrongPassword = false)
+                }
             }
         )
     }
@@ -2357,7 +2650,12 @@ fun ConverterTabScreen(
             PdfToolkitStepScreen(
                 tool = selectedTool,
                 container = container,
-                onBack = { activePdfToolId = null },
+                navViewModel = navViewModel,
+                initialDocument = activePdfInitialDoc,
+                onBack = {
+                    activePdfToolId = null
+                    activePdfInitialDoc = null
+                },
                 onOpenDocument = onOpenDocument,
                 topExtraPadding = topExtraPadding,
                 bottomExtraPadding = bottomExtraPadding
@@ -2462,12 +2760,31 @@ private fun ContinueReadingCard(
     onClick: () -> Unit,
     onMoreClick: () -> Unit
 ) {
+    val context = LocalContext.current
     val config = LocalThemeConfig.current
     val isEn = LocalIsEnglish.current
     val haptic = LocalHapticFeedback.current
     val badgeColor = formatBadgeColor(item.format)
     val badgeShape = adaptiveBadgeShape(config)
     val cardCorner = adaptiveCornerDp(config)
+
+    var pdfPreview by remember(item.source.rawId, item.lastModifiedMs, item.sizeBytes) {
+        mutableStateOf<ImageBitmap?>(null)
+    }
+    LaunchedEffect(item.source.rawId, item.format, item.lastModifiedMs, item.sizeBytes) {
+        if (item.format == DocumentFormat.PDF) {
+            val bmp = PdfToolkit.renderPdfPageThumbnail(
+                context = context,
+                source = item.source,
+                pageIndex = 0,
+                targetWidthPx = 180,
+                cacheTag = "${item.lastModifiedMs}_${item.sizeBytes}"
+            )
+            pdfPreview = bmp?.asImageBitmap()
+        } else {
+            pdfPreview = null
+        }
+    }
 
     val subtitle = remember(item.sizeBytes, item.totalPages, item.lastPage, item.originLabel, isEn) {
         buildList {
@@ -2509,18 +2826,52 @@ private fun ContinueReadingCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(badgeShape)
-                        .background(badgeColor),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = item.badgeLabel(),
-                        color = Color.White,
+                val preview = pdfPreview
+                if (preview != null) {
+                    val previewShape = RoundedCornerShape(10.dp)
+                    Box(
+                        modifier = Modifier
+                            .width(46.dp)
+                            .height(62.dp)
+                            .clip(previewShape)
+                            .background(Color.White)
+                            .border(
+                                width = 0.85.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
+                                shape = previewShape
+                            )
+                    ) {
+                        Image(
+                            bitmap = preview,
+                            contentDescription = item.displayName,
+                            contentScale = ContentScale.Crop,
+                            alignment = Alignment.TopCenter,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(3.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(badgeColor.copy(alpha = 0.88f))
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "PDF",
+                                color = Color.White,
+                                fontSize = 7.5.sp,
+                                lineHeight = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                } else {
+                    AdaptiveFileBadge(
+                        label = item.badgeLabel(),
+                        badgeColor = badgeColor,
+                        size = 46.dp,
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold
+                        shape = badgeShape
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -2703,6 +3054,24 @@ private fun DocumentQuickActionsDialog(
 
             if (document.format == DocumentFormat.PDF) {
                 QuickActionRow(
+                    icon = Icons.Rounded.ViewModule,
+                    label = PdfToolkitTool.ORGANIZE_PDF.title(isEn),
+                    corner = chipRadius,
+                    onClick = { onOpenPdfTool(PdfToolkitTool.ORGANIZE_PDF) }
+                )
+                QuickActionRow(
+                    icon = Icons.Rounded.Compress,
+                    label = PdfToolkitTool.COMPRESS_PDF.title(isEn),
+                    corner = chipRadius,
+                    onClick = { onOpenPdfTool(PdfToolkitTool.COMPRESS_PDF) }
+                )
+                QuickActionRow(
+                    icon = Icons.AutoMirrored.Rounded.CallSplit,
+                    label = PdfToolkitTool.SPLIT_PDF.title(isEn),
+                    corner = chipRadius,
+                    onClick = { onOpenPdfTool(PdfToolkitTool.SPLIT_PDF) }
+                )
+                QuickActionRow(
                     icon = Icons.Rounded.Image,
                     label = PdfToolkitTool.PDF_TO_IMAGES.title(isEn),
                     corner = chipRadius,
@@ -2714,7 +3083,13 @@ private fun DocumentQuickActionsDialog(
                     corner = chipRadius,
                     onClick = { onOpenPdfTool(PdfToolkitTool.MERGE_PDF) }
                 )
-            } else if (document.format.isOffice) {
+                QuickActionRow(
+                    icon = Icons.Rounded.SwapHoriz,
+                    label = loc("Конвертировать", "Convert"),
+                    corner = chipRadius,
+                    onClick = onOpenConverter
+                )
+            } else if (document.format.isOffice || document.format.isTextEditable) {
                 QuickActionRow(
                     icon = Icons.Rounded.SwapHoriz,
                     label = loc("Конвертировать", "Convert"),
@@ -2830,20 +3205,13 @@ internal fun DocumentRowContent(
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(badgeSize.dp)
-                .clip(badgeShape)
-                .background(badgeColor),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = item.badgeLabel(),
-                color = Color.White,
-                fontSize = badgeFontSp,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        AdaptiveFileBadge(
+            label = item.badgeLabel(),
+            badgeColor = badgeColor,
+            size = badgeSize.dp,
+            fontSize = badgeFontSp,
+            shape = badgeShape
+        )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(

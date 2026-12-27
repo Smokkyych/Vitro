@@ -208,8 +208,9 @@ enum class NavLabelMode(val labelRu: String, val labelEn: String) {
 }
 
 enum class AccentPreset(val colorHex: Long, val labelRu: String, val labelEn: String) {
-    DYNAMIC(0xFF3B82F6, "Из обоев", "Wallpaper"),
-    CUSTOM(0xFF3B82F6, "Свой цвет", "Custom"),
+    DYNAMIC(0xFF38BDF8, "Из обоев", "Wallpaper"),
+    CUSTOM(0xFF38BDF8, "Свой цвет", "Custom"),
+    GLACIER(0xFF38BDF8, "Лёд Vitro", "Vitro Glacier"),
     OCEAN_BLUE(0xFF3B82F6, "Океан", "Ocean"),
     SKY(0xFF0EA5E9, "Небо", "Sky"),
     TEAL(0xFF14B8A6, "Бирюза", "Teal"),
@@ -239,7 +240,7 @@ enum class AppStylePreset(
     val previewBg: Long,
     val previewAccent: Long
 ) {
-    APPLE_GLASS("Liquid Glass", "Liquid Glass", "Чистое стекло и линза", "Clear glass & lens", 0xFF12151B, 0xFF3B82F6),
+    APPLE_GLASS("Vitro Glass", "Vitro Glass", "Стекло и линза", "Clear glass & lens", 0xFF0E141F, 0xFF38BDF8),
     FROSTED_ICE("Матовый лёд", "Frosted Ice", "Плотное стекло", "Frosted blur", 0xFF1C2330, 0xFF38BDF8),
     PIXEL_EXPRESSIVE("Material 3", "Material 3", "Фигуры и тональные блоки", "Expressive shapes & tones", 0xFF1A1C22, 0xFF8AB4F8),
     WINDOWS_FLUENT("Fluent 2", "Fluent 2", "Акрил и строгие углы", "Acrylic & crisp corners", 0xFF202020, 0xFF0078D4),
@@ -256,8 +257,8 @@ data class AppThemeConfig(
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val style: UiStyle = UiStyle.LIQUID_GLASS,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val accent: AccentPreset = AccentPreset.DYNAMIC,
-    val customAccentArgb: Long = 0xFF3B82F6,
+    val accent: AccentPreset = AccentPreset.GLACIER,
+    val customAccentArgb: Long = 0xFF38BDF8,
     val extractedWallpaperSwatches: List<Long> = emptyList(),
     val amoledPureBlack: Boolean = false,
     // App-wide Typography
@@ -270,8 +271,8 @@ data class AppThemeConfig(
     val animationSpeed: Float = 1.0f,
     val microAnimations: Boolean = true,
     // Geometry: separate corners, file badges & density
-    val cornerRadiusDp: Int = 22,
-    val chipCornerDp: Int = 20,
+    val cornerRadiusDp: Int = 24,
+    val chipCornerDp: Int = 24,
     val barCornerDp: Int = 32,
     val uiDensity: UiDensity = UiDensity.STANDARD,
     val fileBadgeShape: FileBadgeShape = FileBadgeShape.AUTO,
@@ -290,12 +291,12 @@ data class AppThemeConfig(
     val glassTintAlpha: Float = 0.18f,
     val glassRefractionDp: Float = 14f,
     val glassChromaticAberrationDp: Float = 1.8f,
-    val glassRimStrength: Float = 0.88f,
-    val glassSaturation: Float = 1.18f,
-    val glassBackgroundStyle: GlassBackgroundStyle = GlassBackgroundStyle.CLEAN,
+    val glassRimStrength: Float = 0.90f,
+    val glassSaturation: Float = 1.20f,
+    val glassBackgroundStyle: GlassBackgroundStyle = GlassBackgroundStyle.GRAPHITE,
     // Draggable Lens ("перетаскиватель") settings for LiquidBottomBar
     val lensStyle: LensStyle = LensStyle.CRYSTAL,
-    val lensOpacity: Float = 0.86f,
+    val lensOpacity: Float = 0.88f,
     val lensDragScale: Float = 1.28f,
     val lensSpring: LensSpring = LensSpring.BALANCED,
     val lensHaptics: Boolean = true,
@@ -373,7 +374,7 @@ class ThemeRepository(context: Context) {
                 it.copy(
                     style = UiStyle.LIQUID_GLASS,
                     themeMode = ThemeMode.SYSTEM,
-                    accent = AccentPreset.DYNAMIC,
+                    accent = AccentPreset.GLACIER,
                     amoledPureBlack = false,
                     navTransitionStyle = NavTransitionStyle.FADE_SCALE,
                     animationSpeed = 1.0f,
@@ -657,8 +658,8 @@ class ThemeRepository(context: Context) {
             appLanguage = enumPref("app_language", AppLanguage.SYSTEM),
             style = enumPref("style", UiStyle.LIQUID_GLASS),
             themeMode = enumPref("theme_mode", ThemeMode.SYSTEM),
-            accent = enumPref("accent", AccentPreset.DYNAMIC),
-            customAccentArgb = prefs.getLong("custom_accent_argb", 0xFF3B82F6),
+            accent = enumPref("accent", AccentPreset.GLACIER),
+            customAccentArgb = prefs.getLong("custom_accent_argb", 0xFF38BDF8),
             extractedWallpaperSwatches = prefs.getString("extracted_swatches_csv", "")
                 ?.split(',')
                 ?.mapNotNull { it.trim().toLongOrNull() }
@@ -671,8 +672,8 @@ class ThemeRepository(context: Context) {
             navTransitionStyle = enumPref("nav_transition", NavTransitionStyle.FADE_SCALE),
             animationSpeed = prefs.getFloat("anim_speed", 1.0f).coerceIn(0.5f, 2.0f),
             microAnimations = prefs.getBoolean("micro_anims", true),
-            cornerRadiusDp = prefs.getInt("corner_radius_dp", 22).coerceIn(0, 32),
-            chipCornerDp = prefs.getInt("chip_corner_dp", 20).coerceIn(0, 28),
+            cornerRadiusDp = prefs.getInt("corner_radius_dp", 24).coerceIn(0, 32),
+            chipCornerDp = prefs.getInt("chip_corner_dp", 24).coerceIn(0, 28),
             barCornerDp = prefs.getInt("bar_corner_dp", 32).coerceIn(0, 36),
             uiDensity = enumPref("ui_density", UiDensity.STANDARD),
             fileBadgeShape = enumPref("file_badge_shape", FileBadgeShape.AUTO),
@@ -689,11 +690,11 @@ class ThemeRepository(context: Context) {
             glassTintAlpha = if (upgradeOptics) 0.18f else prefs.getFloat("glass_tint_alpha", 0.18f).coerceIn(0.04f, 0.72f),
             glassRefractionDp = if (upgradeOptics) 14f else prefs.getFloat("glass_refraction_dp", 14f).coerceIn(0f, 24f),
             glassChromaticAberrationDp = if (upgradeOptics) 1.8f else prefs.getFloat("glass_ca_dp", 1.8f).coerceIn(0f, 5f),
-            glassRimStrength = if (upgradeOptics) 0.88f else prefs.getFloat("glass_rim_strength", 0.88f).coerceIn(0f, 1.4f),
-            glassSaturation = prefs.getFloat("glass_saturation", 1.18f).coerceIn(0.8f, 1.6f),
-            glassBackgroundStyle = enumPref("glass_bg_style", GlassBackgroundStyle.CLEAN),
+            glassRimStrength = if (upgradeOptics) 0.90f else prefs.getFloat("glass_rim_strength", 0.90f).coerceIn(0f, 1.4f),
+            glassSaturation = prefs.getFloat("glass_saturation", 1.20f).coerceIn(0.8f, 1.6f),
+            glassBackgroundStyle = enumPref("glass_bg_style", GlassBackgroundStyle.GRAPHITE),
             lensStyle = enumPref("lens_style", LensStyle.CRYSTAL),
-            lensOpacity = if (upgradeOptics) 0.86f else prefs.getFloat("lens_opacity", 0.86f).coerceIn(0.2f, 1.0f),
+            lensOpacity = if (upgradeOptics) 0.88f else prefs.getFloat("lens_opacity", 0.88f).coerceIn(0.2f, 1.0f),
             lensDragScale = if (upgradeOptics) 1.28f else prefs.getFloat("lens_drag_scale", 1.28f).coerceIn(1.0f, 1.42f),
             lensSpring = enumPref("lens_spring", LensSpring.BALANCED),
             lensHaptics = prefs.getBoolean("lens_haptics", true),

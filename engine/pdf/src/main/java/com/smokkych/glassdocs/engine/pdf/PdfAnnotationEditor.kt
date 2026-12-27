@@ -98,7 +98,7 @@ object PdfAnnotationEditor {
                     constantOpacity = 0.44f
                     setQuadPoints(quadPoints)
                     rectangle = PDRectangle(minX, minY, (maxX - minX).coerceAtLeast(1f), (maxY - minY).coerceAtLeast(1f))
-                    titlePopup = "GlassDocs"
+                    titlePopup = "Vitro"
                     creationDate = Calendar.getInstance()
                     if (!noteText.isNullOrBlank()) {
                         contents = noteText
@@ -169,7 +169,7 @@ object PdfAnnotationEditor {
                             (maxX - minX + pad * 2f).coerceAtLeast(4f),
                             (maxY - minY + pad * 2f).coerceAtLeast(4f)
                         )
-                        titlePopup = "GlassDocs"
+                        titlePopup = "Vitro"
                         creationDate = Calendar.getInstance()
                         constructAppearances(doc)
                     }
@@ -201,7 +201,7 @@ object PdfAnnotationEditor {
                 val note = PDAnnotationText().apply {
                     name = PDAnnotationText.NAME_COMMENT
                     contents = trimmed
-                    titlePopup = "GlassDocs"
+                    titlePopup = "Vitro"
                     color = argbToPdColor(colorArgb)
                     rectangle = PDRectangle(px - size / 2f, py - size / 2f, size, size)
                     creationDate = Calendar.getInstance()
@@ -287,7 +287,8 @@ object PdfAnnotationEditor {
                 if (pageIndex in 0 until doc.numberOfPages) {
                     val annots = doc.getPage(pageIndex).annotations
                     val targetIdx = annots.indexOfLast { annot ->
-                        annot is PDAnnotationMarkup && annot.titlePopup == "GlassDocs"
+                        annot is PDAnnotationMarkup &&
+                            (annot.titlePopup == "Vitro" || annot.titlePopup == "GlassDocs")
                     }
                     if (targetIdx >= 0) {
                         annots.removeAt(targetIdx)

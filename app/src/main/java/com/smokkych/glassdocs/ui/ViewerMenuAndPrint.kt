@@ -59,6 +59,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.MergeType
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
@@ -69,6 +70,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ViewModule
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -118,6 +120,7 @@ import com.smokkych.glassdocs.core.files.DocumentItem
 import com.smokkych.glassdocs.core.files.DocumentSource
 import com.smokkych.glassdocs.core.files.FileSafetyUtils
 import com.smokkych.glassdocs.core.ui.AdaptiveDialog
+import com.smokkych.glassdocs.core.ui.AdaptiveFileBadge
 import com.smokkych.glassdocs.core.ui.AdaptiveLoadingIndicator
 import com.smokkych.glassdocs.core.ui.AdaptiveSwitch
 import com.smokkych.glassdocs.core.ui.AppLocaleState
@@ -126,10 +129,12 @@ import com.smokkych.glassdocs.core.ui.GlassSurface
 import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.PageReadingMode
 import com.smokkych.glassdocs.core.ui.UiStyle
+import com.smokkych.glassdocs.core.ui.accentForLightSurface
 import com.smokkych.glassdocs.core.ui.adaptiveBadgeShape
 import com.smokkych.glassdocs.core.ui.adaptiveChipCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveMorphingChipCornerDp
+import com.smokkych.glassdocs.core.ui.contrastingOnAccent
 import com.smokkych.glassdocs.core.ui.loc
 import com.smokkych.glassdocs.engine.pdf.PdfDocumentSession
 import com.smokkych.glassdocs.engine.pdf.PdfOpenResult
@@ -171,7 +176,7 @@ internal object DocumentPrintHelper {
         val safeName = FileSafetyUtils.sanitizeFileName(displayName, "document.pdf")
         val targetFile = if (deleteOnFinish) pdfFile else snapshotForPrint(context, pdfFile, "pdf")
         printManager.print(
-            "GlassDocs — $safeName",
+            "Vitro — $safeName",
             PdfFilePrintAdapter(targetFile, safeName, deleteOnFinish = true),
             PrintAttributes.Builder().build()
         )
@@ -187,7 +192,7 @@ internal object DocumentPrintHelper {
         val safeName = FileSafetyUtils.sanitizeFileName(displayName, "document.pdf")
         val snapshot = snapshotForPrint(context, session.file, "pdf")
         printManager.print(
-            "GlassDocs — $safeName",
+            "Vitro — $safeName",
             PdfSessionPrintAdapter(
                 appContext = context.applicationContext,
                 pdfSnapshotFile = snapshot,
@@ -210,7 +215,7 @@ internal object DocumentPrintHelper {
         val safeName = FileSafetyUtils.sanitizeFileName(displayName, "document.txt")
         val snapshot = snapshotForPrint(context, textFile, "txt")
         printManager.print(
-            "GlassDocs — $safeName",
+            "Vitro — $safeName",
             TextFilePrintAdapter(context.applicationContext, snapshot, safeName, fontSizeSp, isMonospace),
             PrintAttributes.Builder().build()
         )
@@ -1021,7 +1026,12 @@ internal fun ViewerFileMenuSheet(
                 ) {
                     val fg = LocalContentColor.current
                     val secondaryFg = fg.copy(alpha = 0.66f)
-                    val accent = MaterialTheme.colorScheme.primary
+                    val accent = if (isDarkSurface) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        accentForLightSurface(MaterialTheme.colorScheme.primary)
+                    }
+                    val onAccent = contrastingOnAccent(accent)
                     val tileBg = when (themeConfig.style) {
                         UiStyle.LIQUID_GLASS -> fg.copy(alpha = if (isDarkSurface) 0.10f else 0.07f)
                         UiStyle.MATERIAL_3_EXPRESSIVE -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
@@ -1103,20 +1113,13 @@ internal fun ViewerFileMenuSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(badgeShape)
-                                        .background(badgeColor),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = document.badgeLabel(),
-                                        color = Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                                AdaptiveFileBadge(
+                                    label = document.badgeLabel(),
+                                    badgeColor = badgeColor,
+                                    size = 44.dp,
+                                    fontSize = 11.sp,
+                                    shape = badgeShape
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = document.displayName,
@@ -1292,7 +1295,7 @@ internal fun ViewerFileMenuSheet(
                                                     text = label,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else fg,
+                                                    color = if (selected) onAccent else fg,
                                                     maxLines = 1
                                                 )
                                             }
@@ -1325,7 +1328,7 @@ internal fun ViewerFileMenuSheet(
                                                     text = st.label(isEn),
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else fg
+                                                    color = if (selected) onAccent else fg
                                                 )
                                             }
                                         }
@@ -1421,6 +1424,26 @@ internal fun ViewerFileMenuSheet(
                                             }
                                         )
                                         ViewerMenuActionRow(
+                                            icon = Icons.Rounded.ViewModule,
+                                            label = PdfToolkitTool.ORGANIZE_PDF.title(isEn),
+                                            fg = fg,
+                                            cornerDp = chipCorner,
+                                            onClick = {
+                                                onDismiss()
+                                                onOpenPdfTool(PdfToolkitTool.ORGANIZE_PDF)
+                                            }
+                                        )
+                                        ViewerMenuActionRow(
+                                            icon = Icons.Rounded.Compress,
+                                            label = PdfToolkitTool.COMPRESS_PDF.title(isEn),
+                                            fg = fg,
+                                            cornerDp = chipCorner,
+                                            onClick = {
+                                                onDismiss()
+                                                onOpenPdfTool(PdfToolkitTool.COMPRESS_PDF)
+                                            }
+                                        )
+                                        ViewerMenuActionRow(
                                             icon = Icons.AutoMirrored.Rounded.CallSplit,
                                             label = PdfToolkitTool.SPLIT_PDF.title(isEn),
                                             fg = fg,
@@ -1501,7 +1524,7 @@ private fun ViewerMenuQuickTile(
 ) {
     val shape = RoundedCornerShape(cornerDp.coerceIn(10.dp, 18.dp))
     val containerBg = if (active) accent else tileBg
-    val iconTint = if (active) MaterialTheme.colorScheme.onPrimary else fg
+    val iconTint = if (active) contrastingOnAccent(accent) else fg
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,

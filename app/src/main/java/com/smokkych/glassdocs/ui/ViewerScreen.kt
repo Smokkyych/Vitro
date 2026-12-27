@@ -149,10 +149,12 @@ import com.smokkych.glassdocs.core.ui.LocalModalHost
 import com.smokkych.glassdocs.core.ui.NavTransitionStyle
 import com.smokkych.glassdocs.core.ui.PageReadingMode
 import com.smokkych.glassdocs.core.ui.UiStyle
+import com.smokkych.glassdocs.core.ui.accentForLightSurface
 import com.smokkych.glassdocs.core.ui.adaptiveBarCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveChipCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveMorphingChipCornerDp
+import com.smokkych.glassdocs.core.ui.contrastingOnAccent
 import com.smokkych.glassdocs.core.ui.adaptiveStyleIconShape
 import com.smokkych.glassdocs.core.ui.glassRoot
 import com.smokkych.glassdocs.core.ui.loc
@@ -234,6 +236,7 @@ fun ViewerScreen(
     var isEditing by remember(document.id) { mutableStateOf(retained?.isEditing ?: false) }
     var isDirty by remember(document.id) { mutableStateOf(retained?.isDirty ?: false) }
     var confirmDiscardChanges by remember(document.id) { mutableStateOf(false) }
+    var pendingDiscardAction by remember(document.id) { mutableStateOf<(() -> Unit)?>(null) }
     var showDraftBanner by remember(document.id) { mutableStateOf(false) }
     var officeEncryptedSaveWarning by remember(document.id) { mutableStateOf(false) }
 
@@ -720,6 +723,7 @@ fun ViewerScreen(
 
     val requestClose: () -> Unit = {
         if (isDirty || pdfPendingInkStrokes.isNotEmpty()) {
+            pendingDiscardAction = onClose
             confirmDiscardChanges = true
         } else {
             onClose()
@@ -1504,7 +1508,12 @@ fun ViewerScreen(
             val viewerBarCorner = adaptiveBarCornerDp(themeConfig)
             val viewerChipCorner = adaptiveChipCornerDp(themeConfig)
             val isM3 = themeConfig.style == UiStyle.MATERIAL_3_EXPRESSIVE
-            val accent = MaterialTheme.colorScheme.primary
+            val accent = if (isDarkPage) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                accentForLightSurface(MaterialTheme.colorScheme.primary)
+            }
+            val onAccent = contrastingOnAccent(accent)
             val m3PillBg = if (isDarkPage) {
                 lerp(Color(0xFF282D38), accent, 0.28f)
             } else {
@@ -1598,7 +1607,7 @@ fun ViewerScreen(
                             val canRedo = if (document.format.isOffice) true else redoStack.isNotEmpty()
                             ViewerActionIconButton(
                                 icon = Icons.AutoMirrored.Rounded.Undo,
-                                contentDescription = "Undo",
+                                contentDescription = loc("Отменить", "Undo"),
                                 config = themeConfig,
                                 isDarkSurface = isDarkPage,
                                 fg = if (canUndo) primaryFg else secondaryFg.copy(alpha = 0.4f),
@@ -1620,7 +1629,7 @@ fun ViewerScreen(
                             )
                             ViewerActionIconButton(
                                 icon = Icons.AutoMirrored.Rounded.Redo,
-                                contentDescription = "Redo",
+                                contentDescription = loc("Повторить", "Redo"),
                                 config = themeConfig,
                                 isDarkSurface = isDarkPage,
                                 fg = if (canRedo) primaryFg else secondaryFg.copy(alpha = 0.4f),
@@ -2107,7 +2116,7 @@ fun ViewerScreen(
                                 isDarkSurface = isDarkPage,
                                 onCopy = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("GlassDocs PDF", sel.text))
+                                    cm?.setPrimaryClip(ClipData.newPlainText("Vitro PDF", sel.text))
                                     pdfTextSelection = null
                                     scope.launch { snackbarHostState.showSnackbar(loc(isEn, "Текст скопирован", "Copied")) }
                                 },
@@ -2455,7 +2464,7 @@ fun ViewerScreen(
                                             }
                                             .padding(horizontal = 12.dp, vertical = 9.dp)
                                     ) {
-                                        val contentTint = if (toolsActive) MaterialTheme.colorScheme.onPrimary else (if (isM3) accent else fg)
+                                        val contentTint = if (toolsActive) onAccent else (if (isM3) accent else fg)
                                         Icon(
                                             Icons.Rounded.Edit,
                                             contentDescription = null,
@@ -2465,7 +2474,7 @@ fun ViewerScreen(
                                         Spacer(Modifier.width(6.dp))
                                         Text(
                                             text = if (pdfActiveTool != PdfAnnotationTool.NONE) pdfActiveTool.label(isEn) else loc("Правка", "Edit"),
-                                            color = if (toolsActive) MaterialTheme.colorScheme.onPrimary else fg,
+                                            color = if (toolsActive) onAccent else fg,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
@@ -2587,7 +2596,7 @@ fun ViewerScreen(
                             val selected = container.lokClient.getSelectedText()
                             if (selected.isNotBlank()) {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("GlassDocs Office", selected))
+                                cm?.setPrimaryClip(ClipData.newPlainText("Vitro Office", selected))
                                 snackbarHostState.showSnackbar(loc(isEn, "Текст скопирован", "Copied"))
                             } else {
                                 snackbarHostState.showSnackbar(loc(isEn, "Дважды нажмите на слово для выделения", "Double-tap a word to select"))
@@ -2776,7 +2785,14 @@ fun ViewerScreen(
                 onSaveAs = { saveAsLauncher.launch(document.displayName) },
                 onShare = performShare,
                 onUpdateTheme = { transform -> container.themeRepository.update(transform) },
-                onOpenPdfTool = { tool -> onOpenPdfTool(tool) },
+                onOpenPdfTool = { tool ->
+                    if (isDirty || pdfPendingInkStrokes.isNotEmpty()) {
+                        pendingDiscardAction = { onOpenPdfTool(tool) }
+                        confirmDiscardChanges = true
+                    } else {
+                        onOpenPdfTool(tool)
+                    }
+                },
                 onOfficeConvertToPdf = performOfficeConvertToPdf,
                 onShowFileInfo = { fileInfoVisible = true },
                 onRemoveRecent = { confirmRemoveRecent = true }
@@ -2798,18 +2814,28 @@ fun ViewerScreen(
                     title = loc("Несохранённые изменения", "Unsaved changes"),
                     subtitle = document.displayName,
                     icon = Icons.Rounded.Save,
-                    onDismissRequest = { confirmDiscardChanges = false },
+                    onDismissRequest = {
+                        confirmDiscardChanges = false
+                        pendingDiscardAction = null
+                    },
                     actions = {
-                        TextButton(onClick = { confirmDiscardChanges = false }) {
+                        TextButton(
+                            onClick = {
+                                confirmDiscardChanges = false
+                                pendingDiscardAction = null
+                            }
+                        ) {
                             Text(loc("Отмена", "Cancel"))
                         }
                         TextButton(
                             onClick = {
                                 confirmDiscardChanges = false
+                                val action = pendingDiscardAction ?: onClose
+                                pendingDiscardAction = null
                                 pdfPendingInkStrokes.clear()
                                 pdfPendingInkPage = null
                                 isDirty = false
-                                onClose()
+                                action()
                             }
                         ) {
                             Text(loc("Не сохранять", "Discard"))
@@ -2818,6 +2844,7 @@ fun ViewerScreen(
                             shape = RoundedCornerShape(adaptiveChipCornerDp(themeConfig)),
                             onClick = {
                                 confirmDiscardChanges = false
+                                pendingDiscardAction = null
                                 performSave()
                             }
                         ) {
@@ -2941,7 +2968,11 @@ internal fun ViewerActionIconButton(
     minTouchWidth: Dp = 44.dp,
     onClick: () -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = if (isDarkSurface) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        accentForLightSurface(MaterialTheme.colorScheme.primary)
+    }
     val shape = adaptiveStyleIconShape(config)
     val bg = when {
         active -> accent
@@ -2952,6 +2983,7 @@ internal fun ViewerActionIconButton(
         config.style == UiStyle.FLUENT_2 -> fg.copy(alpha = 0.08f)
         else -> Color.Transparent
     }
+    val iconTint = if (active) contrastingOnAccent(accent) else fg
     val borderMod = if (!active && config.style == UiStyle.LIQUID_GLASS) {
         Modifier.border(0.75.dp, fg.copy(alpha = 0.18f), shape)
     } else {
@@ -2983,7 +3015,7 @@ internal fun ViewerActionIconButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = fg,
+                tint = iconTint,
                 modifier = Modifier.size(if (buttonSize <= 36.dp) 19.dp else 20.dp)
             )
         }

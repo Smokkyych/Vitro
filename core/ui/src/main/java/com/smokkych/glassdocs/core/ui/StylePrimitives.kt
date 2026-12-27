@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,20 +74,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
@@ -538,11 +545,22 @@ fun AdaptiveSwitch(
 
     when (config.style) {
         UiStyle.LIQUID_GLASS -> {
+            val primaryColor = MaterialTheme.colorScheme.primary
             val trackColor by animateColorAsState(
-                targetValue = if (checked) MaterialTheme.colorScheme.primary
+                targetValue = if (checked) primaryColor
                 else (if (isDark) Color.White else Color.Black).copy(alpha = if (isDark) 0.18f else 0.14f),
                 label = "glassSwitchTrack"
             )
+            val thumbColor by animateColorAsState(
+                targetValue = if (checked) contrastingOnAccent(primaryColor).copy(alpha = 0.96f)
+                else Color.White.copy(alpha = 0.96f),
+                label = "glassSwitchThumbColor"
+            )
+            val thumbBorderColor = if (checked && primaryColor.luminance() > 0.19f) {
+                Color(0xFF09131F).copy(alpha = 0.55f)
+            } else {
+                Color.White
+            }
             val thumbOffset by animateDpAsState(
                 targetValue = if (checked) 22.dp else 3.dp,
                 animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
@@ -574,8 +592,8 @@ fun AdaptiveSwitch(
                         .width(27.dp)
                         .height(24.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.96f))
-                        .border(0.75.dp, Color.White, CircleShape)
+                        .background(thumbColor)
+                        .border(0.75.dp, thumbBorderColor, CircleShape)
                 )
             }
         }
@@ -1205,5 +1223,259 @@ fun AdaptiveLinearProgressIndicator(
                 )
             )
         }
+    }
+}
+
+/**
+ * Style-adaptive document format badge:
+ * - In glass styles (Liquid Glass & Fluent 2): translucent tinted glass tile with luminous
+ *   inner rim highlight and guaranteed high-contrast ink.
+ * - In Material 3, AMOLED, and Classic: clean solid tonal badge matching native aesthetics.
+ */
+@Composable
+fun AdaptiveFileBadge(
+    label: String,
+    badgeColor: Color,
+    size: Dp,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+    shape: Shape = adaptiveBadgeShape(LocalThemeConfig.current)
+) {
+    val config = LocalThemeConfig.current
+    val isDark = LocalIsDarkTheme.current
+    val useGlassBadge = config.style == UiStyle.LIQUID_GLASS || config.style == UiStyle.FLUENT_2
+
+    if (useGlassBadge) {
+        val fillBrush = remember(badgeColor, isDark) {
+            if (isDark) {
+                Brush.linearGradient(
+                    colors = listOf(
+                        badgeColor.copy(alpha = 0.34f),
+                        badgeColor.copy(alpha = 0.16f)
+                    )
+                )
+            } else {
+                Brush.linearGradient(
+                    colors = listOf(
+                        badgeColor.copy(alpha = 0.22f),
+                        badgeColor.copy(alpha = 0.11f)
+                    )
+                )
+            }
+        }
+        val rimBrush = remember(badgeColor, isDark) {
+            if (isDark) {
+                Brush.linearGradient(
+                    colors = listOf(
+                        lerp(badgeColor, Color.White, 0.58f).copy(alpha = 0.56f),
+                        badgeColor.copy(alpha = 0.24f)
+                    )
+                )
+            } else {
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.78f),
+                        badgeColor.copy(alpha = 0.32f)
+                    )
+                )
+            }
+        }
+        val inkColor = remember(badgeColor, isDark) {
+            if (isDark) lerp(badgeColor, Color.White, 0.76f)
+            else lerp(badgeColor, Color.Black, 0.34f)
+        }
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+                .background(fillBrush)
+                .border(0.85.dp, rimBrush, shape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                color = inkColor,
+                fontSize = fontSize,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+                .background(badgeColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = fontSize,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * Pure vector Vitro brand emblem: sculpted letter "V" formed by two intersecting translucent
+ * glass document sheets — a luminous glacier-cyan left page with text lines and a frosted
+ * crystal-white right page with a crisp folded top-right corner.
+ */
+@Composable
+fun VitroBrandMark(
+    modifier: Modifier = Modifier,
+    showBackingTile: Boolean = true
+) {
+    Canvas(modifier = modifier.defaultMinSize(minWidth = 64.dp, minHeight = 64.dp)) {
+        val w = size.width
+        val h = size.height
+        val s = min(w, h)
+        val ox = (w - s) / 2f
+        val oy = (h - s) / 2f
+        fun px(nx: Float) = ox + nx * s
+        fun py(ny: Float) = oy + ny * s
+
+        if (showBackingTile) {
+            val cr = s * 0.24f
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFF1C2534), Color(0xFF0C1018)),
+                    start = Offset(px(0f), py(0f)),
+                    end = Offset(px(1f), py(1f))
+                ),
+                topLeft = Offset(ox, oy),
+                size = Size(s, s),
+                cornerRadius = CornerRadius(cr, cr)
+            )
+            // Ambient cyan reflection glow inside obsidian tile
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF38BDF8).copy(alpha = 0.28f), Color.Transparent),
+                    center = Offset(px(0.46f), py(0.62f)),
+                    radius = s * 0.44f
+                ),
+                radius = s * 0.44f,
+                center = Offset(px(0.46f), py(0.62f))
+            )
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.34f),
+                        Color.White.copy(alpha = 0.08f),
+                        Color.White.copy(alpha = 0.16f)
+                    )
+                ),
+                topLeft = Offset(ox + s * 0.008f, oy + s * 0.008f),
+                size = Size(s * 0.984f, s * 0.984f),
+                cornerRadius = CornerRadius(cr, cr),
+                style = Stroke(width = (s * 0.018f).coerceAtLeast(1f))
+            )
+        }
+
+        // Left glass document sheet (Glacier cyan)
+        val leftSheet = Path().apply {
+            moveTo(px(0.18f), py(0.24f))
+            quadraticTo(px(0.16f), py(0.19f), px(0.22f), py(0.19f))
+            lineTo(px(0.39f), py(0.19f))
+            quadraticTo(px(0.44f), py(0.19f), px(0.46f), py(0.24f))
+            lineTo(px(0.61f), py(0.75f))
+            quadraticTo(px(0.62f), py(0.81f), px(0.56f), py(0.81f))
+            lineTo(px(0.43f), py(0.81f))
+            quadraticTo(px(0.38f), py(0.81f), px(0.36f), py(0.75f))
+            close()
+        }
+        drawPath(
+            path = leftSheet,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFF67E8F9),
+                    Color(0xFF38BDF8),
+                    Color(0xFF0284C7),
+                    Color(0xFF1D4ED8)
+                ),
+                start = Offset(px(0.20f), py(0.18f)),
+                end = Offset(px(0.56f), py(0.82f))
+            )
+        )
+        drawPath(
+            path = leftSheet,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFE0F7FF).copy(alpha = 0.78f),
+                    Color(0xFF38BDF8).copy(alpha = 0.35f)
+                ),
+                start = Offset(px(0.18f), py(0.19f)),
+                end = Offset(px(0.56f), py(0.81f))
+            ),
+            style = Stroke(width = (s * 0.016f).coerceAtLeast(1f), join = StrokeJoin.Round)
+        )
+
+        // Document lines inside the cyan glass sheet
+        val lineStroke = (s * 0.028f).coerceAtLeast(1.4f)
+        val lines = listOf(
+            Triple(0.265f, 0.395f, 0.32f),
+            Triple(0.295f, 0.435f, 0.41f),
+            Triple(0.325f, 0.445f, 0.50f),
+            Triple(0.365f, 0.475f, 0.61f)
+        )
+        lines.forEachIndexed { idx, (x0, x1, y) ->
+            drawLine(
+                color = Color.White.copy(alpha = 0.78f - idx * 0.10f),
+                start = Offset(px(x0), py(y)),
+                end = Offset(px(x1), py(y)),
+                strokeWidth = lineStroke,
+                cap = StrokeCap.Round
+            )
+        }
+
+        // Right glass document sheet (Frosted crystal white with curled top-right page corner)
+        val rightSheet = Path().apply {
+            moveTo(px(0.56f), py(0.24f))
+            quadraticTo(px(0.58f), py(0.19f), px(0.63f), py(0.19f))
+            lineTo(px(0.74f), py(0.19f))
+            lineTo(px(0.83f), py(0.28f))
+            lineTo(px(0.64f), py(0.75f))
+            quadraticTo(px(0.62f), py(0.81f), px(0.56f), py(0.81f))
+            lineTo(px(0.43f), py(0.81f))
+            quadraticTo(px(0.37f), py(0.81f), px(0.39f), py(0.75f))
+            close()
+        }
+        drawPath(
+            path = rightSheet,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    Color(0xFFE2EEF9).copy(alpha = 0.74f),
+                    Color(0xFFA8CAE8).copy(alpha = 0.58f)
+                ),
+                start = Offset(px(0.78f), py(0.20f)),
+                end = Offset(px(0.42f), py(0.81f))
+            )
+        )
+        drawPath(
+            path = rightSheet,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    Color.White.copy(alpha = 0.38f)
+                ),
+                start = Offset(px(0.76f), py(0.20f)),
+                end = Offset(px(0.42f), py(0.81f))
+            ),
+            style = Stroke(width = (s * 0.017f).coerceAtLeast(1f), join = StrokeJoin.Round)
+        )
+
+        // Single crisp curled top-right page corner
+        val foldCorner = Path().apply {
+            moveTo(px(0.74f), py(0.19f))
+            lineTo(px(0.72f), py(0.265f))
+            quadraticTo(px(0.715f), py(0.29f), px(0.745f), py(0.29f))
+            lineTo(px(0.83f), py(0.28f))
+            close()
+        }
+        drawPath(path = foldCorner, color = Color.White.copy(alpha = 0.95f))
     }
 }

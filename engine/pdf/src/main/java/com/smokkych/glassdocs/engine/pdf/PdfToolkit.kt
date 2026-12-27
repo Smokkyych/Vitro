@@ -10,7 +10,9 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.net.Uri
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.util.LruCache
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -22,9 +24,12 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.smokkych.glassdocs.core.files.CoreLocale
+import com.smokkych.glassdocs.core.files.DocumentSource
 import com.smokkych.glassdocs.core.files.FileSafetyUtils
+import io.legere.pdfiumandroid.PdfiumCore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -42,6 +47,59 @@ enum class PdfImageExportFormat(
     PNG("PNG", "png", "image/png", Bitmap.CompressFormat.PNG),
     JPG("JPG", "jpg", "image/jpeg", Bitmap.CompressFormat.JPEG)
 }
+
+enum class PdfCompressionLevel(
+    val titleRu: String,
+    val titleEn: String,
+    val subtitleRu: String,
+    val subtitleEn: String,
+    val targetWidthPx: Int,
+    val jpegQuality: Float
+) {
+    LOSSLESS(
+        titleRu = "Без потерь",
+        titleEn = "Lossless",
+        subtitleRu = "Чистка структуры и потоков, 100% вектор",
+        subtitleEn = "Rewrites streams & metadata, 100% vector",
+        targetWidthPx = 0,
+        jpegQuality = 1.0f
+    ),
+    BALANCED(
+        titleRu = "Оптимальное",
+        titleEn = "Balanced",
+        subtitleRu = "Чёткий текст и заметная экономия места",
+        subtitleEn = "Crisp reading quality with strong savings",
+        targetWidthPx = 1400,
+        jpegQuality = 0.74f
+    ),
+    MAXIMUM(
+        titleRu = "Максимальное",
+        titleEn = "Maximum",
+        subtitleRu = "Минимальный размер для отправки и почты",
+        subtitleEn = "Smallest size for messengers & email",
+        targetWidthPx = 1024,
+        jpegQuality = 0.54f
+    );
+
+    fun title(en: Boolean): String = if (en) titleEn else titleRu
+    fun subtitle(en: Boolean): String = if (en) subtitleEn else subtitleRu
+}
+
+data class PdfCompressionResult(
+    val outputFile: File,
+    val originalBytes: Long,
+    val compressedBytes: Long,
+    val pageCount: Int,
+    val keptOriginal: Boolean
+) {
+    val savingsPercent: Int
+        get() = PdfToolkit.computeSavingsPercent(originalBytes, compressedBytes)
+}
+
+data class PdfPageEditOp(
+    val originalIndex: Int,
+    val extraRotationDegrees: Int = 0
+)
 
 /**
  * 100% offline PDF toolkit powered by PDFium (rendering) and PDFBox-Android (structure):
@@ -130,11 +188,12 @@ object PdfToolkit {
         ensurePdfBox(context)
         outputFile.parentFile?.mkdirs()
 
-        val doc = PDDocument()
+        val doc = PDDocument(MemoryUsageSetting.setupTempFileOnly())
         val tmpFile = File(outputFile.parentFile, ".${outputFile.name}.${System.nanoTime()}.tmp")
         try {
             var pagesAdded = 0
             for (uri in imageUris) {
+                coroutineContext.ensureActive()
                 val bmp = decodeScaledBitmap(context, uri, maxDim = 2200) ?: continue
                 var flattened: Bitmap? = null
                 try {
@@ -250,6 +309,7 @@ object PdfToolkit {
 
             val safeBase = FileSafetyUtils.sanitizeBaseName(baseName, "page")
             for (idx in indices) {
+                coroutineContext.ensureActive()
                 val bmp = session.renderPageForExport(idx, renderWidthPx)
                 try {
                     val outFile = FileSafetyUtils.safeChildFile(
@@ -273,7 +333,7 @@ object PdfToolkit {
     }
 
     /**
-     * Saves exported image files directly to Android Gallery (Pictures/GlassDocs/<albumName>) via MediaStore.
+     * Saves exported image files directly to Android Gallery (Pictures/Vitro/<albumName>) via MediaStore.
      */
     suspend fun saveImagesToGallery(
         context: Context,
@@ -283,7 +343,7 @@ object PdfToolkit {
     ): Int = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val safeAlbum = FileSafetyUtils.sanitizeBaseName(albumName, "PDF")
-        val relativePath = "${Environment.DIRECTORY_PICTURES}/GlassDocs/$safeAlbum"
+        val relativePath = "${Environment.DIRECTORY_PICTURES}/Vitro/$safeAlbum"
         var saved = 0
         for (file in files) {
             var insertedUri: Uri? = null
@@ -379,8 +439,9 @@ object PdfToolkit {
                         "Specified pages are out of range (1–${src.numberOfPages})"
                     )
                 }
-                PDDocument().use { out ->
+                PDDocument(MemoryUsageSetting.setupTempFileOnly()).use { out ->
                     for (idx in valid) {
+                        coroutineContext.ensureActive()
                         out.importPage(src.getPage(idx))
                     }
                     out.save(tmpFile)
@@ -418,12 +479,13 @@ object PdfToolkit {
                 CoreLocale.text("PDF не содержит страниц", "PDF has no pages")
             }
             for (idx in 0 until src.numberOfPages) {
+                coroutineContext.ensureActive()
                 val partFile = FileSafetyUtils.safeChildFile(
                     runDir,
                     "${safeBase}_p${String.format(Locale.US, "%03d", idx + 1)}.pdf",
                     "doc_p${idx + 1}.pdf"
                 )
-                PDDocument().use { single ->
+                PDDocument(MemoryUsageSetting.setupTempFileOnly()).use { single ->
                     single.importPage(src.getPage(idx))
                     single.save(partFile)
                 }
@@ -431,6 +493,180 @@ object PdfToolkit {
             }
         }
         result
+    }
+
+    /**
+     * Normalizes a PDF page rotation angle (in degrees) to one of {0, 90, 180, 270}.
+     */
+    fun normalizePdfRotation(baseRotation: Int, extraDegrees: Int): Int {
+        val rounded = ((baseRotation + extraDegrees) / 90) * 90
+        return ((rounded % 360) + 360) % 360
+    }
+
+    /**
+     * Returns integer percentage saved in [0..99], never negative.
+     */
+    fun computeSavingsPercent(originalBytes: Long, compressedBytes: Long): Int {
+        if (originalBytes <= 0L || compressedBytes >= originalBytes) return 0
+        val saved = ((originalBytes - compressedBytes) * 100.0 / originalBytes.toDouble()).toInt()
+        return saved.coerceIn(0, 99)
+    }
+
+    /**
+     * Losslessly reorders, rotates, and deletes pages of [inputFile] into [outputFile] using PDFBox.
+     */
+    suspend fun organizePdfPages(
+        context: Context,
+        inputFile: File,
+        operations: List<PdfPageEditOp>,
+        outputFile: File,
+        password: String? = null
+    ): Int = withContext(Dispatchers.IO) {
+        require(operations.isNotEmpty()) {
+            CoreLocale.text("Оставьте хотя бы одну страницу", "Keep at least one page")
+        }
+        ensurePdfBox(context)
+        outputFile.parentFile?.mkdirs()
+
+        val source = if (password.isNullOrEmpty()) {
+            PDDocument.load(inputFile, MemoryUsageSetting.setupTempFileOnly())
+        } else {
+            PDDocument.load(inputFile, password, MemoryUsageSetting.setupTempFileOnly())
+        }
+        val tmpFile = File(outputFile.parentFile, ".${outputFile.name}.${System.nanoTime()}.tmp")
+        try {
+            source.use { src ->
+                val total = src.numberOfPages
+                val validOps = operations.filter { it.originalIndex in 0 until total }
+                require(validOps.isNotEmpty()) {
+                    CoreLocale.text("Нет доступных страниц для сохранения", "No valid pages to save")
+                }
+                PDDocument(MemoryUsageSetting.setupTempFileOnly()).use { out ->
+                    for (op in validOps) {
+                        coroutineContext.ensureActive()
+                        val imported = out.importPage(src.getPage(op.originalIndex))
+                        if (op.extraRotationDegrees != 0) {
+                            imported.rotation = normalizePdfRotation(imported.rotation, op.extraRotationDegrees)
+                        }
+                    }
+                    out.save(tmpFile)
+                    commitTempFile(tmpFile, outputFile)
+                    validOps.size
+                }
+            }
+        } finally {
+            if (tmpFile.exists()) runCatching { tmpFile.delete() }
+        }
+    }
+
+    /**
+     * Compresses [inputFile] 100% offline using either lossless structural rewrite (PDFBox)
+     * or balanced/maximum JPEG page re-encoding (PDFium + PDFBox). Never returns a file larger
+     * than the original: if the input is already tightly optimized, preserves the original bytes.
+     */
+    suspend fun compressPdf(
+        context: Context,
+        inputFile: File,
+        outputFile: File,
+        level: PdfCompressionLevel,
+        password: String? = null
+    ): PdfCompressionResult = withContext(Dispatchers.IO) {
+        ensurePdfBox(context)
+        outputFile.parentFile?.mkdirs()
+        val originalBytes = inputFile.length().coerceAtLeast(0L)
+        val tmpFile = File(outputFile.parentFile, ".${outputFile.name}.${System.nanoTime()}.tmp")
+
+        try {
+            val pageCount: Int
+            if (level == PdfCompressionLevel.LOSSLESS) {
+                val source = if (password.isNullOrEmpty()) {
+                    PDDocument.load(inputFile, MemoryUsageSetting.setupTempFileOnly())
+                } else {
+                    PDDocument.load(inputFile, password, MemoryUsageSetting.setupTempFileOnly())
+                }
+                pageCount = source.use { src ->
+                    require(src.numberOfPages > 0) {
+                        CoreLocale.text("PDF не содержит страниц", "PDF has no pages")
+                    }
+                    // Rebuild into a clean PDDocument to drop incremental history, orphaned objects, and bloated XMP metadata
+                    PDDocument(MemoryUsageSetting.setupTempFileOnly()).use { clean ->
+                        for (idx in 0 until src.numberOfPages) {
+                            coroutineContext.ensureActive()
+                            clean.importPage(src.getPage(idx))
+                        }
+                        clean.documentCatalog.metadata = null
+                        clean.save(tmpFile)
+                    }
+                    src.numberOfPages
+                }
+            } else {
+                val opened = PdfDocumentSession.open(context, inputFile, password)
+                val session = when (opened) {
+                    is PdfOpenResult.Success -> opened.session
+                    is PdfOpenResult.PasswordRequired -> throw SecurityException(
+                        CoreLocale.text("PDF защищён паролем", "PDF is password-protected")
+                    )
+                }
+                pageCount = try {
+                    require(session.pageCount > 0) {
+                        CoreLocale.text("PDF не содержит страниц", "PDF has no pages")
+                    }
+                    PDDocument(MemoryUsageSetting.setupTempFileOnly()).use { outDoc ->
+                        for (idx in 0 until session.pageCount) {
+                            coroutineContext.ensureActive()
+                            val pageSizePt = session.getPageSize(idx)
+                            val bmp = session.renderPageForExport(idx, level.targetWidthPx)
+                            try {
+                                val pdImage = JPEGFactory.createFromImage(outDoc, bmp, level.jpegQuality)
+                                val pageRect = PDRectangle(
+                                    pageSizePt.widthPt.coerceAtLeast(1f),
+                                    pageSizePt.heightPt.coerceAtLeast(1f)
+                                )
+                                val page = PDPage(pageRect)
+                                outDoc.addPage(page)
+                                PDPageContentStream(outDoc, page).use { cs ->
+                                    cs.drawImage(pdImage, 0f, 0f, pageRect.width, pageRect.height)
+                                }
+                            } finally {
+                                bmp.recycle()
+                            }
+                        }
+                        outDoc.save(tmpFile)
+                    }
+                    session.pageCount
+                } finally {
+                    session.close()
+                }
+            }
+
+            val candidateBytes = tmpFile.length()
+            if (originalBytes > 0L && candidateBytes >= originalBytes) {
+                // Keep original bytes instead of bloating an already compact PDF (guarding against same-file overwrite)
+                val sameFile = runCatching { inputFile.canonicalFile == outputFile.canonicalFile }.getOrDefault(false)
+                if (!sameFile) {
+                    inputFile.copyTo(outputFile, overwrite = true)
+                }
+                runCatching { tmpFile.delete() }
+                PdfCompressionResult(
+                    outputFile = outputFile,
+                    originalBytes = originalBytes,
+                    compressedBytes = originalBytes,
+                    pageCount = pageCount,
+                    keptOriginal = true
+                )
+            } else {
+                commitTempFile(tmpFile, outputFile)
+                PdfCompressionResult(
+                    outputFile = outputFile,
+                    originalBytes = originalBytes,
+                    compressedBytes = outputFile.length(),
+                    pageCount = pageCount,
+                    keptOriginal = false
+                )
+            }
+        } finally {
+            if (tmpFile.exists()) runCatching { tmpFile.delete() }
+        }
     }
 
     /**
@@ -455,7 +691,10 @@ object PdfToolkit {
             require(s.pageCount > 0) {
                 CoreLocale.text("PDF не содержит страниц", "PDF has no pages")
             }
-            (0 until s.pageCount).map { idx -> s.extractPageText(idx) }
+            (0 until s.pageCount).map { idx ->
+                coroutineContext.ensureActive()
+                s.extractPageText(idx)
+            }
         }
         if (pagesText.all { it.isBlank() }) {
             throw IllegalStateException(
@@ -619,5 +858,90 @@ object PdfToolkit {
         val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
         if (rotated !== decoded) decoded.recycle()
         return rotated
+    }
+
+    private val thumbnailCache = object : LruCache<String, Bitmap>(4 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.byteCount / 1024).coerceAtLeast(1)
+    }
+
+    fun clearThumbnailCache() {
+        thumbnailCache.evictAll()
+    }
+
+    /**
+     * Renders a lightweight cached PDF page thumbnail directly from a [DocumentSource] via PDFium
+     * without copying the source file into a temporary workspace. Returns null for password-protected,
+     * missing, or unreadable PDFs so UI can fall back cleanly to the format badge.
+     */
+    suspend fun renderPdfPageThumbnail(
+        context: Context,
+        source: DocumentSource,
+        pageIndex: Int = 0,
+        targetWidthPx: Int = 200,
+        cacheTag: String = ""
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        val widthPx = targetWidthPx.coerceIn(72, 420)
+        val cacheKey = "${source.rawId}#$pageIndex#$widthPx#$cacheTag"
+        thumbnailCache.get(cacheKey)?.let { cached ->
+            if (!cached.isRecycled) return@withContext cached
+        }
+
+        val appCtx = context.applicationContext
+        var pfd: ParcelFileDescriptor? = null
+        var doc: io.legere.pdfiumandroid.PdfDocument? = null
+        try {
+            pfd = when (source) {
+                is DocumentSource.LocalFile -> {
+                    val file = source.asFile()
+                    if (!file.isFile || !file.canRead()) return@withContext null
+                    if (!FileSafetyUtils.isSafeLocalPath(appCtx.applicationInfo?.dataDir, file.path)) {
+                        return@withContext null
+                    }
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                }
+                is DocumentSource.ContentUri -> {
+                    val uri = source.asUri()
+                    if (!FileSafetyUtils.isSafeIncomingUri(appCtx, uri)) return@withContext null
+                    appCtx.contentResolver.openFileDescriptor(uri, "r")
+                }
+            } ?: return@withContext null
+
+            val core = PdfiumCore(appCtx)
+            doc = core.newDocument(pfd)
+            val total = doc.getPageCount()
+            if (total <= 0) return@withContext null
+            val safeIndex = pageIndex.coerceIn(0, total - 1)
+            val page = doc.openPage(safeIndex) ?: return@withContext null
+            val bitmap = page.use { p ->
+                val widthPt = p.getPageWidthPoint().coerceAtLeast(1).toFloat()
+                val heightPt = p.getPageHeightPoint().coerceAtLeast(1).toFloat()
+                val aspect = (heightPt / widthPt).coerceIn(0.45f, 2.2f)
+                val heightPx = (widthPx * aspect).toInt().coerceIn(72, 640)
+                createBitmap(widthPx, heightPx).also { bmp ->
+                    bmp.eraseColor(Color.WHITE)
+                    p.renderPageBitmap(
+                        bmp,
+                        0,
+                        0,
+                        widthPx,
+                        heightPx,
+                        true,
+                        false,
+                        Color.WHITE,
+                        Color.WHITE
+                    )
+                }
+            }
+            thumbnailCache.put(cacheKey, bitmap)
+            bitmap
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { doc?.close() }
+            runCatching { pfd?.close() }
+        }
     }
 }

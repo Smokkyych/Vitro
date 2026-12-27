@@ -1064,7 +1064,7 @@ internal fun OfficeEditToolbar(
                 )
                 ViewerActionIconButton(
                     icon = Icons.AutoMirrored.Rounded.KeyboardReturn,
-                    contentDescription = "Enter",
+                    contentDescription = loc("Ввод", "Enter"),
                     config = config,
                     isDarkSurface = isDarkSurface,
                     fg = fg,
@@ -1072,7 +1072,7 @@ internal fun OfficeEditToolbar(
                 )
                 ViewerActionIconButton(
                     icon = Icons.AutoMirrored.Rounded.Backspace,
-                    contentDescription = "Backspace",
+                    contentDescription = loc("Удалить символ", "Backspace"),
                     config = config,
                     isDarkSurface = isDarkSurface,
                     fg = fg,

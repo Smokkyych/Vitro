@@ -3,6 +3,6 @@
     <style name="Theme.GlassDocs" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">#0E1014</item>
+        <item name="android:windowBackground">#F1F5FA</item>
     </style>
 </resources>

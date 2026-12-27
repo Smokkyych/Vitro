@@ -19,6 +19,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * Isolated Android service running inside android:process=":doc_engine".
@@ -56,10 +57,21 @@ class LokEngineService : Service() {
         Log.i(TAG, "LokEngineService created, nativeLoaded=$nativeLoaded")
     }
 
-    private fun <T> runOnLok(defaultValue: T, block: () -> T): T {
+    private fun <T> runOnLok(
+        defaultValue: T,
+        timeoutMs: Long = DEFAULT_LOK_TIMEOUT_MS,
+        block: () -> T
+    ): T {
         if (lokExecutor.isShutdown) return defaultValue
+        val future = lokExecutor.submit(Callable { block() })
         return try {
-            lokExecutor.submit(Callable { block() }).get()
+            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (t: TimeoutException) {
+            future.cancel(true)
+            Log.e(TAG, "LOK task timed out after ${timeoutMs}ms", t)
+            lastErrorMsg = "Превышено время ожидания обработки документа"
+            lastErrCode = ERR_TIMEOUT
+            defaultValue
         } catch (t: Throwable) {
             Log.e(TAG, "LOK task failed", t)
             lastErrorMsg = t.cause?.localizedMessage ?: t.localizedMessage ?: "Ошибка движка LibreOfficeKit"
@@ -264,7 +276,7 @@ class LokEngineService : Service() {
                 lastErrorMsg = "Empty file path"
                 return false
             }
-            return runOnLok(false) {
+            return runOnLok(false, HEAVY_LOK_TIMEOUT_MS) {
                 activeDocument?.let { old ->
                     runCatching { old.destroy() }
                     activeDocument = null
@@ -499,7 +511,7 @@ class LokEngineService : Service() {
                 lastErrorMsg = "Empty output path"
                 return false
             }
-            return runOnLok(false) {
+            return runOnLok(false, HEAVY_LOK_TIMEOUT_MS) {
                 val doc = activeDocument ?: return@runOnLok false
                 val outFile = File(outputPath)
                 if (!isAllowedOutputFile(outFile)) {
@@ -546,7 +558,7 @@ class LokEngineService : Service() {
                 lastErrorMsg = "Invalid conversion arguments"
                 return false
             }
-            return runOnLok(false) {
+            return runOnLok(false, HEAVY_LOK_TIMEOUT_MS) {
                 val outFile = File(outputPath)
                 if (!isAllowedOutputFile(outFile)) {
                     lastErrCode = ERR_CONVERT_FAILED
@@ -624,6 +636,8 @@ class LokEngineService : Service() {
         private const val LOK_KEY_RETURN = 1280
         private const val MAX_TILE_DIM_PX = 4096
         private const val DESTROY_WAIT_TIMEOUT_MS = 1_500L
+        private const val DEFAULT_LOK_TIMEOUT_MS = 25_000L
+        private const val HEAVY_LOK_TIMEOUT_MS = 90_000L
 
         const val ERR_NONE = 0
         const val ERR_LOK_NOT_BUNDLED = 1001
@@ -632,6 +646,7 @@ class LokEngineService : Service() {
         const val ERR_PASSWORD_REQUIRED = 1004
         const val ERR_SAVE_FAILED = 1005
         const val ERR_CONVERT_FAILED = 1006
+        const val ERR_TIMEOUT = 1007
         const val ERR_INTERNAL = 1099
     }
 }

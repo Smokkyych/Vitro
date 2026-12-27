@@ -121,8 +121,13 @@ class PdfDocumentSession private constructor(
      * Renders a page for high-DPI export (up to 2600px wide) without clamping to viewer width
      * or polluting the interactive [pageCache]. Caller owns the returned [Bitmap] and should recycle it.
      */
-    suspend fun renderPageForExport(pageIndex: Int, targetWidthPx: Int): Bitmap = withContext(Dispatchers.IO) {
-        val widthPx = targetWidthPx.coerceIn(256, 2600)
+    suspend fun renderPageForExport(
+        pageIndex: Int,
+        targetWidthPx: Int,
+        maxHeightPx: Int = 4096
+    ): Bitmap = withContext(Dispatchers.IO) {
+        val widthPx = targetWidthPx.coerceIn(120, 2600)
+        val heightCap = maxHeightPx.coerceIn(120, 4096)
         mutex.withLock {
             check(!closed) { "PDF session closed" }
             require(pageIndex in 0 until pageCount) { "PDF page index out of bounds: $pageIndex / $pageCount" }
@@ -131,7 +136,7 @@ class PdfDocumentSession private constructor(
                 val widthPt = p.getPageWidthPoint().coerceAtLeast(1).toFloat()
                 val heightPt = p.getPageHeightPoint().coerceAtLeast(1).toFloat()
                 val aspect = heightPt / widthPt
-                val heightPx = (widthPx * aspect).toInt().coerceIn(1, 4096)
+                val heightPx = (widthPx * aspect).toInt().coerceIn(1, heightCap)
                 val bitmap = createBitmap(widthPx, heightPx)
                 bitmap.eraseColor(Color.WHITE)
                 p.renderPageBitmap(

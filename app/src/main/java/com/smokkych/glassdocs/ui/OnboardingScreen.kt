@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smokkych.glassdocs.AppContainer
+import com.smokkych.glassdocs.core.ui.AdaptiveFileBadge
 import com.smokkych.glassdocs.core.ui.AppLanguage
 import com.smokkych.glassdocs.core.ui.AppStylePreset
 import com.smokkych.glassdocs.core.ui.AppThemeConfig
@@ -75,6 +76,7 @@ import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.LocalThemeConfig
 import com.smokkych.glassdocs.core.ui.SurfaceGlassContainer
 import com.smokkych.glassdocs.core.ui.UiStyle
+import com.smokkych.glassdocs.core.ui.VitroBrandMark
 import com.smokkych.glassdocs.core.ui.adaptiveBadgeShape
 import com.smokkych.glassdocs.core.ui.adaptiveChipCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveCornerDp
@@ -377,15 +379,13 @@ private fun OnboardingOfflineStep(config: AppThemeConfig) {
                         .padding(14.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(badgeShape)
-                            .background(Color(0xFF2563EB)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("DOC", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
+                    AdaptiveFileBadge(
+                        label = "DOC",
+                        badgeColor = Color(0xFF2563EB),
+                        size = 36.dp,
+                        fontSize = 10.sp,
+                        shape = badgeShape
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Box(
                             Modifier
@@ -422,15 +422,13 @@ private fun OnboardingOfflineStep(config: AppThemeConfig) {
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.End
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(badgeShape)
-                            .background(Color(0xFF059669)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("XLS", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
+                    AdaptiveFileBadge(
+                        label = "XLS",
+                        badgeColor = Color(0xFF059669),
+                        size = 36.dp,
+                        fontSize = 10.sp,
+                        shape = badgeShape
+                    )
                     Column(
                         verticalArrangement = Arrangement.spacedBy(5.dp),
                         horizontalAlignment = Alignment.End,
@@ -454,12 +452,12 @@ private fun OnboardingOfflineStep(config: AppThemeConfig) {
                 }
             }
 
-            // Front floating live-glass PDF hero card
+            // Front floating live-glass Vitro hero card
             GlassSurface(
                 cornerRadius = cardRadius + 4.dp,
                 modifier = Modifier
-                    .width(214.dp)
-                    .height(166.dp)
+                    .width(226.dp)
+                    .height(172.dp)
             ) {
                 val fg = LocalContentColor.current
                 Column(
@@ -472,20 +470,16 @@ private fun OnboardingOfflineStep(config: AppThemeConfig) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(badgeShape)
-                                .background(Color(0xFFDC2626)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("PDF", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
+                        VitroBrandMark(
+                            modifier = Modifier.size(50.dp),
+                            showBackingTile = true
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "GlassDocs",
-                                style = MaterialTheme.typography.titleMedium,
+                                text = "Vitro",
+                                style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.4).sp,
                                 color = fg,
                                 maxLines = 1
                             )
@@ -605,15 +599,13 @@ private fun OnboardingStyleStep(
                     .padding(horizontal = 14.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(badgeShape)
-                        .background(Color(0xFFDC2626)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("PDF", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                }
+                AdaptiveFileBadge(
+                    label = "PDF",
+                    badgeColor = Color(0xFFDC2626),
+                    size = 42.dp,
+                    fontSize = 10.5.sp,
+                    shape = badgeShape
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -716,6 +708,7 @@ private fun OnboardingStyleStep(
                                         text = preset.subtitle(isEn),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        minLines = 2,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -731,8 +724,8 @@ private fun OnboardingStyleStep(
 
         Text(
             text = loc(
-                "Все 5 тем, 12 иконок и свои шрифты можно менять в Настройках.",
-                "All 5 styles, 12 icons, and custom fonts remain editable in Settings."
+                "Все 5 тем, 8 иконок и свои шрифты можно менять в Настройках.",
+                "All 5 styles, 8 icons, and custom fonts remain editable in Settings."
             ),
             style = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center,
@@ -798,8 +791,8 @@ private fun OnboardingAccessStep(
                 Text(
                     text = if (hasScanner) {
                         loc(
-                            "GlassDocs автоматически соберёт ваши PDF, Word, Excel и заметки в библиотеке.",
-                            "GlassDocs will automatically organize your PDF, Word, Excel, and text files."
+                            "Vitro автоматически соберёт ваши PDF, Word, Excel и заметки в библиотеке.",
+                            "Vitro will automatically organize your PDF, Word, Excel, and text files."
                         )
                     } else {
                         loc(

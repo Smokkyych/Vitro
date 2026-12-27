@@ -38,7 +38,7 @@ class UpdateChecker(
                 readTimeout = 8000
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "GlassDocs/$currentVersion")
+                setRequestProperty("User-Agent", "Vitro/$currentVersion")
             }
             val code = conn.responseCode
             if (code == 404) {

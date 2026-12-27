@@ -118,6 +118,7 @@ import com.smokkych.glassdocs.core.ui.AccentPreset
 import com.smokkych.glassdocs.core.ui.AdaptiveDialog
 import com.smokkych.glassdocs.core.ui.AdaptiveGroupedList
 import com.smokkych.glassdocs.core.ui.AdaptiveSectionCard
+import com.smokkych.glassdocs.core.ui.VitroBrandMark
 import com.smokkych.glassdocs.core.ui.AdaptiveSwitch
 import com.smokkych.glassdocs.core.ui.AppLanguage
 import com.smokkych.glassdocs.core.ui.AppStylePreset
@@ -405,7 +406,7 @@ private fun SettingsHubMenu(
             section = SettingsSection.ABOUT,
             icon = Icons.Rounded.Info,
             title = loc("О приложении", "About"),
-            subtitle = "GlassDocs ${BuildConfig.VERSION_NAME}"
+            subtitle = "Vitro ${BuildConfig.VERSION_NAME}"
         )
     )
 
@@ -706,17 +707,17 @@ private enum class IconPreviewWallpaper(val labelRu: String, val labelEn: String
 private fun IconPreviewWallpaper.toBrush(): Brush = when (this) {
     IconPreviewWallpaper.GRADIENT -> Brush.linearGradient(
         listOf(
-            Color(0xFF1D4ED8),
-            Color(0xFF0E7490),
-            Color(0xFF7C3AED),
-            Color(0xFFDB2777)
+            Color(0xFF0F1E28),
+            Color(0xFF1B3A4B),
+            Color(0xFF2C5364),
+            Color(0xFF3D6A79)
         )
     )
     IconPreviewWallpaper.DARK -> Brush.linearGradient(
-        listOf(Color(0xFF0B0F17), Color(0xFF161E2E), Color(0xFF1E293B))
+        listOf(Color(0xFF0A0D12), Color(0xFF131922), Color(0xFF1C2430))
     )
     IconPreviewWallpaper.LIGHT -> Brush.linearGradient(
-        listOf(Color(0xFFDBEAFE), Color(0xFFF8FAFC), Color(0xFFFCE7F3))
+        listOf(Color(0xFFDDE7F2), Color(0xFFF4F7FB), Color(0xFFE3ECF5))
     )
 }
 
@@ -821,7 +822,7 @@ private fun AppIconSubmenu(
                             Box(modifier = Modifier.size(74.dp))
                         }
                         Text(
-                            text = "GlassDocs",
+                            text = "Vitro",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = wallpaperLabelColor
@@ -870,8 +871,8 @@ private fun AppIconSubmenu(
                         Text(
                             text = loc(
                                 isEn,
-                                "Активен системный пакет иконок Theme Park — он перекрывает значок GlassDocs в лаунчере.",
-                                "A system icon pack (Theme Park) is active and overrides the GlassDocs launcher icon."
+                                "Активен системный пакет иконок Theme Park — он перекрывает значок Vitro в лаунчере.",
+                                "A system icon pack (Theme Park) is active and overrides the Vitro launcher icon."
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -1048,7 +1049,7 @@ private fun TypographySubmenu(
         item {
             AdaptiveSectionCard {
                 Text(
-                    text = "GlassDocs",
+                    text = "Vitro",
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -2561,7 +2562,7 @@ private fun AboutSubmenu(
         val cfg = LocalThemeConfig.current
         AdaptiveDialog(
             title = loc("Лицензии", "Licenses"),
-            subtitle = "GlassDocs ${BuildConfig.VERSION_NAME}",
+            subtitle = "Vitro ${BuildConfig.VERSION_NAME}",
             icon = Icons.Rounded.Info,
             onDismissRequest = { showLicenses = false },
             actions = {
@@ -2596,10 +2597,59 @@ private fun AboutSubmenu(
         item { SubmenuTopBar(title = loc("О приложении", "About"), onBack = onBack) }
 
         item {
-            AdaptiveSectionCard(title = "GlassDocs") {
-                StatLine(loc("Версия", "Version"), BuildConfig.VERSION_NAME)
-                StatLine(loc("Режим", "Mode"), loc("Офлайн", "Offline"))
-                Spacer(Modifier.height(4.dp))
+            AdaptiveSectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    VitroBrandMark(
+                        modifier = Modifier.size(58.dp),
+                        showBackingTile = true
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Vitro",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.4).sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        Text(
+                            text = loc(
+                                "Офлайн-читалка, редактор и PDF-студия",
+                                "Offline document reader, editor & PDF studio"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                StatLine(loc("Режим", "Mode"), loc("100% офлайн", "100% offline"))
+                StatLine(loc("Идентификатор", "App ID"), BuildConfig.APPLICATION_ID)
+                Spacer(Modifier.height(2.dp))
                 FilledTonalButton(
                     onClick = {
                         container.themeRepository.update { it.copy(onboardingCompleted = false) }
@@ -3164,7 +3214,8 @@ private fun AccentColorPickerCard(
                                 .background(preset.toColor())
                                 .border(
                                     width = if (selected) 3.dp else 1.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.onBackground else Color.White.copy(alpha = 0.22f),
+                                    color = if (selected) MaterialTheme.colorScheme.onBackground
+                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
                                     shape = CircleShape
                                 )
                                 .clickable {

@@ -8,6 +8,7 @@ import com.smokkych.glassdocs.core.files.SafeWorkspaceManager
 import com.smokkych.glassdocs.core.ui.CustomFontManager
 import com.smokkych.glassdocs.core.ui.ThemeRepository
 import com.smokkych.glassdocs.engine.office.LokClient
+import com.smokkych.glassdocs.engine.pdf.PdfToolkit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,7 +26,7 @@ class AppContainer(context: Context) {
     val lokClient = LokClient(context)
     val updateChecker = UpdateChecker(
         owner = "Smokkyych",
-        repo = "glassdocs",
+        repo = "Vitro",
         currentVersion = BuildConfig.VERSION_NAME
     )
 
@@ -68,6 +69,14 @@ class GlassDocsApp : Application() {
         val processName = getProcessName().orEmpty()
         if (!processName.endsWith(":doc_engine")) {
             container
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN || level >= TRIM_MEMORY_RUNNING_LOW) {
+            PdfToolkit.clearThumbnailCache()
         }
     }
 }

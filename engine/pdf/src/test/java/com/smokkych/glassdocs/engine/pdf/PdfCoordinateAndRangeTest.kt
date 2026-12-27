@@ -120,6 +120,27 @@ class PdfCoordinateAndRangeTest {
         assertEquals("ABC\uD83D\uDE00D\t\n", escaped)
     }
 
+    @Test
+    fun normalizePdfRotation_wrapsPositiveAndNegativeQuarterTurns() {
+        assertEquals(0, PdfToolkit.normalizePdfRotation(0, 0))
+        assertEquals(90, PdfToolkit.normalizePdfRotation(0, 90))
+        assertEquals(180, PdfToolkit.normalizePdfRotation(90, 90))
+        assertEquals(270, PdfToolkit.normalizePdfRotation(180, 90))
+        assertEquals(0, PdfToolkit.normalizePdfRotation(270, 90))
+        assertEquals(270, PdfToolkit.normalizePdfRotation(0, -90))
+        assertEquals(90, PdfToolkit.normalizePdfRotation(180, 270))
+    }
+
+    @Test
+    fun computeSavingsPercent_handlesZeroInflationAndTypicalCompression() {
+        assertEquals(0, PdfToolkit.computeSavingsPercent(0L, 0L))
+        assertEquals(0, PdfToolkit.computeSavingsPercent(1000L, 1200L))
+        assertEquals(0, PdfToolkit.computeSavingsPercent(1000L, 1000L))
+        assertEquals(50, PdfToolkit.computeSavingsPercent(2000L, 1000L))
+        assertEquals(75, PdfToolkit.computeSavingsPercent(4000L, 1000L))
+        assertEquals(99, PdfToolkit.computeSavingsPercent(1_000_000L, 10L))
+    }
+
     private fun assertPairEquals(expected: Pair<Float, Float>, actual: Pair<Float, Float>) {
         assertEquals(expected.first, actual.first, 1e-3f)
         assertEquals(expected.second, actual.second, 1e-3f)

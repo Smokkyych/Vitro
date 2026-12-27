@@ -541,16 +541,16 @@ fun SurfaceGlassContainer(
             // while reserving full live optical lens refraction for floating chrome (GlassSurface & LiquidBottomBar).
             val tintAlpha = (config.glassTintAlpha * (if (lightweight) 0.78f else 0.90f)).coerceIn(0.08f, 0.55f)
             val fillColor = if (isDark) {
-                Color(0xFF171D27).copy(alpha = (tintAlpha + 0.34f).coerceIn(0.38f, 0.74f))
+                Color(0xFF141B27).copy(alpha = (tintAlpha + 0.36f).coerceIn(0.40f, 0.76f))
             } else {
-                Color(0xFFFFFFFF).copy(alpha = (tintAlpha + 0.54f).coerceIn(0.60f, 0.88f))
+                Color(0xFFFFFFFF).copy(alpha = (tintAlpha + 0.56f).coerceIn(0.62f, 0.90f))
             }
             val rimFactor = config.glassRimStrength.coerceIn(0f, 1.4f)
             val rimBrush = remember(isDark, rimFactor, lightweight) {
                 if (isDark) {
-                    val topA = ((if (lightweight) 0.14f else 0.24f) * rimFactor).coerceIn(0f, 0.42f)
+                    val topA = ((if (lightweight) 0.16f else 0.28f) * rimFactor).coerceIn(0f, 0.46f)
                     val midA = ((if (lightweight) 0.05f else 0.08f) * rimFactor).coerceIn(0f, 0.18f)
-                    val botA = ((if (lightweight) 0.08f else 0.13f) * rimFactor).coerceIn(0f, 0.24f)
+                    val botA = ((if (lightweight) 0.08f else 0.14f) * rimFactor).coerceIn(0f, 0.24f)
                     Brush.verticalGradient(
                         listOf(
                             Color.White.copy(alpha = topA),
@@ -559,8 +559,8 @@ fun SurfaceGlassContainer(
                         )
                     )
                 } else {
-                    val topA = ((if (lightweight) 0.55f else 0.78f) * rimFactor).coerceIn(0f, 0.92f)
-                    val botA = ((if (lightweight) 0.06f else 0.10f) * rimFactor).coerceIn(0f, 0.20f)
+                    val topA = ((if (lightweight) 0.60f else 0.85f) * rimFactor).coerceIn(0f, 0.95f)
+                    val botA = ((if (lightweight) 0.06f else 0.11f) * rimFactor).coerceIn(0f, 0.20f)
                     Brush.verticalGradient(
                         listOf(
                             Color.White.copy(alpha = topA),
@@ -569,13 +569,50 @@ fun SurfaceGlassContainer(
                     )
                 }
             }
+            val topOpticalSheen = remember(isDark, rimFactor) {
+                val sheenAlpha = ((if (isDark) 0.075f else 0.34f) * rimFactor).coerceIn(0f, 0.42f)
+                Brush.verticalGradient(
+                    0.0f to Color.White.copy(alpha = sheenAlpha),
+                    0.34f to Color.Transparent
+                )
+            }
             Box(
                 modifier = modifier
                     .clip(shape)
                     .background(fillColor)
                     .then(
+                        if (!lightweight && showHighlight && rimFactor > 0.04f) {
+                            Modifier.drawWithContent {
+                                drawRect(brush = topOpticalSheen)
+                                drawContent()
+                                // Subtle 1px optical top-edge catchlight echoing the Vitro squircle bezel
+                                val edgeH = 1.dp.toPx()
+                                val inset = (size.width * 0.10f).coerceAtMost(24.dp.toPx())
+                                if (size.width > inset * 2.5f) {
+                                    val gleamAlpha = ((if (isDark) 0.30f else 0.72f) * rimFactor).coerceIn(0f, 0.85f)
+                                    drawLine(
+                                        brush = Brush.horizontalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                Color.White.copy(alpha = gleamAlpha),
+                                                Color.Transparent
+                                            ),
+                                            startX = inset,
+                                            endX = size.width - inset
+                                        ),
+                                        start = Offset(inset, edgeH * 0.5f),
+                                        end = Offset(size.width - inset, edgeH * 0.5f),
+                                        strokeWidth = edgeH
+                                    )
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .then(
                         if (showHighlight && rimFactor > 0.04f) {
-                            Modifier.border(if (lightweight) 0.65.dp else 0.85.dp, rimBrush, shape)
+                            Modifier.border(if (lightweight) 0.65.dp else 0.9.dp, rimBrush, shape)
                         } else {
                             Modifier
                         }

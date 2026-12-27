@@ -750,7 +750,7 @@ private fun PdfPageCard(
         if (bmp != null && !bmp.isRecycled) {
             Image(
                 bitmap = bmp.asImageBitmap(),
-                contentDescription = "Page ${pageIndex + 1}",
+                contentDescription = loc("Страница ${pageIndex + 1}", "Page ${pageIndex + 1}"),
                 contentScale = ContentScale.FillBounds,
                 colorFilter = colorFilter,
                 filterQuality = FilterQuality.Medium,
